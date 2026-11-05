@@ -26,6 +26,18 @@ interface AppDao {
     @Query("SELECT * FROM pocket_budgets")
     fun budgets(): Flow<List<PocketBudget>>
 
+    @Query("SELECT * FROM pocket_budgets")
+    suspend fun budgetsOnce(): List<PocketBudget>
+
+    @Query("SELECT * FROM categories")
+    suspend fun categoriesOnce(): List<Category>
+
+    @Query("SELECT * FROM transactions WHERE timestamp >= :from ORDER BY timestamp DESC")
+    suspend fun txnsSince(from: Long): List<Txn>
+
+    @Query("SELECT * FROM transactions ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun recentTxns(limit: Int): List<Txn>
+
     @Query("SELECT * FROM pocket_budgets WHERE pocketId = :pocketId")
     suspend fun budgetsFor(pocketId: Long): List<PocketBudget>
 

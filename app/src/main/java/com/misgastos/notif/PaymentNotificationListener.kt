@@ -24,12 +24,22 @@ class PaymentNotificationListener : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val recent = LinkedHashSet<String>()
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) = process(sbn)
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        CaptureStatus.onNotification()
+        process(sbn)
+    }
 
     /** Al reconectarse, revisa las notificaciones que siguen en la barra por si alguna se perdió. */
     override fun onListenerConnected() {
+        CaptureStatus.onConnected()
         val active = try { activeNotifications?.toList().orEmpty() } catch (e: Exception) { emptyList() }
         active.sortedBy { it.postTime }.forEach(::process)
+    }
+
+    /** Si Android desconecta el servicio, se le pide que lo vuelva a conectar. */
+    override fun onListenerDisconnected() {
+        CaptureStatus.onDisconnected()
+        requestRebind(CaptureStatus.component(this))
     }
 
     private fun process(sbn: StatusBarNotification) {
@@ -60,6 +70,7 @@ class PaymentNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        CaptureStatus.onDisconnected()
         scope.cancel()
         super.onDestroy()
     }

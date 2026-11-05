@@ -52,10 +52,8 @@ fun hasNotificationAccess(context: Context): Boolean =
     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
 @Composable
-fun SettingsScreen(s: UiState, vm: MainViewModel) {
+fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
     val context = LocalContext.current
-    var access by remember { mutableStateOf(hasNotificationAccess(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { access = hasNotificationAccess(context) }
 
     val rules by vm.rules.collectAsState()
     val log by vm.log.collectAsState()
@@ -74,13 +72,7 @@ fun SettingsScreen(s: UiState, vm: MainViewModel) {
         // ---- Captura automática ----
         item {
             Panel(title = "Captura automática de pagos") {
-                Text(
-                    if (access) "✓ Acceso a notificaciones concedido" else "Sin acceso a notificaciones: los pagos no se capturan.",
-                    color = if (access) Green else Amber,
-                )
-                Button(onClick = {
-                    context.startActivity(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                }) { Text(if (access) "Revisar acceso a notificaciones" else "Dar acceso a notificaciones") }
+                CaptureStatusPanel(capture, settings.autoCapture, vm::repairCapture)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Registrar pagos automáticamente", Modifier.weight(1f))
                     Switch(settings.autoCapture, { vm.prefs.setAutoCapture(it) })

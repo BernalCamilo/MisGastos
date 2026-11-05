@@ -23,7 +23,7 @@ import com.misgastos.data.PocketRow
 import java.time.YearMonth
 
 @Composable
-fun DashboardScreen(s: UiState) {
+fun DashboardScreen(s: UiState, capture: CaptureUi, onRepairCapture: () -> Unit) {
     val cur = s.current
     val prev = s.previous
     val mainName = cur.main?.pocket?.name ?: "principal"
@@ -31,6 +31,7 @@ fun DashboardScreen(s: UiState) {
         contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { CaptureBanner(capture, onRepairCapture) }
         item {
             Panel {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

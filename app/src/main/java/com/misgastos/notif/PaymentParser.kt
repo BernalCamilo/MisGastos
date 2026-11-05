@@ -54,14 +54,28 @@ object PaymentParser {
         """recibiste|te envi|te consign|abono|reembolso|devoluci|reversi|received|refund|ingreso""",
         RegexOption.IGNORE_CASE,
     )
+    /** Compras que NO se hicieron: rechazadas, declinadas, fallidas, canceladas. */
+    private val rejectedKw = Regex(
+        """rechaz|declinad|denegad|no aprobad|no (?:fue |ha sido )?exitos|fallid|no se pudo|no pudimos|""" +
+            """fondos insuficientes|l[ií]mite insuficiente|cancelad|anulad|declined|rejected|failed""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** La notificación habla de una compra que no se completó (no debe registrarse). */
+    fun isRejected(title: String?, text: String?): Boolean =
+        rejectedKw.containsMatchIn(listOfNotNull(title, text).joinToString(" "))
+
     private val merchantRegex = Regex(
         """(?:^|\s)(?:en|a|at)\s+(.+?)(?=\s+(?:con|el|desde|por|a las|with|on|tarjeta|T\.?\s?Cred|T\.?\s?Deb)\b|\s+\d{1,2}:\d{2}|\s+\d{1,2}/\d{1,2}|[.;,](?:\s|$)|$)""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** "... con tu RappiCard", "... con RappiCard Visa ••1234", "... con tu tarjeta Rappi". */
+    /**
+     * "... con tu RappiCard", "... con RappiCard Visa ••1234", "... con tu tarjeta Rappi".
+     * "con tu tarjeta terminada en 1178" no trae nombre: el nombre no puede empezar por "terminada".
+     */
     private val cardRegex = Regex(
-        """\b(?:con|with|usando)\s+(?:(?:tu|la|su|your)\s+)?(?:tarjeta(?:\s+de)?(?:\s+cr[eé]dito|\s+d[eé]bito)?\s+)?(.+?)(?=\s*(?:[*•·]|[xX]{2,}|\.{3}|termina|final|\d{3,}|[.,;:(]|\s-\s|$))""",
+        """\b(?:con|with|usando)\s+(?:(?:tu|la|su|your)\s+)?(?:tarjeta(?:\s+de)?(?:\s+cr[eé]dito|\s+d[eé]bito)?\s+)?(?!termina|final|que\s+termina)(.+?)(?=\s*(?:[*•·]|[xX]{2,}|\.{3}|termina|final|\d{3,}|[.,;:(]|\s-\s|$))""",
         RegexOption.IGNORE_CASE,
     )
     private val networkWord = Regex("""\b(visa|master\s?card|amex|american express|diners)\b""", RegexOption.IGNORE_CASE)
@@ -81,6 +95,7 @@ object PaymentParser {
     fun parse(pkg: String, title: String?, text: String?): ParsedPayment? {
         val full = listOfNotNull(title, text).joinToString(" ")
         if (incomeKw.containsMatchIn(full)) return null
+        if (rejectedKw.containsMatchIn(full)) return null
         val match = amountRegex.find(full) ?: return null
         val amount = parseAmount(match.groupValues[1].ifEmpty { match.groupValues[2] }) ?: return null
         if (amount <= 0) return null

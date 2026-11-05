@@ -128,16 +128,17 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
         val parsed = PaymentParser.parse(pkg, title, text)
         val now = System.currentTimeMillis()
 
-        // 1. Identificación ya guardada: es la misma compra que la app volvió a publicar. Se ignora.
-        if (monitored && parsed != null && dao.seenNotification(id.key) != null) return
-
         val result: String = when {
+            // Identificación ya guardada: es la misma compra que la app volvió a publicar. Se ignora,
+            // pero queda en el registro para poder revisar qué pasó.
+            monitored && parsed != null && dao.seenNotification(id.key) != null -> "Repetida (ya registrada), se ignoró"
             !monitored -> {
                 // Solo se registra si parece un pago, para poder activar la app desde Ajustes.
                 if (parsed == null) return
                 "App no monitoreada"
             }
             !settings.autoCapture -> "Captura automática desactivada"
+            parsed == null && PaymentParser.isRejected(title, text) -> "Compra rechazada o fallida, no se registró"
             parsed == null -> "No se reconoció como pago"
             else -> {
                 val dup = findDuplicate(id, parsed, postTime)

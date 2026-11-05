@@ -1,8 +1,6 @@
 package com.misgastos.ui
 
-import android.content.ComponentName
 import android.os.Bundle
-import android.service.notification.NotificationListenerService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -38,27 +36,32 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.misgastos.GastosApp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.misgastos.data.Txn
-import com.misgastos.notif.PaymentNotificationListener
+import com.misgastos.widget.ACTION_ADD_EXPENSE
+import android.content.Intent
+import androidx.compose.runtime.LaunchedEffect
 
 class MainActivity : ComponentActivity() {
+    /** El widget "Agregar gasto" pidió abrir el formulario de nuevo gasto. */
+    private val addRequested = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as GastosApp
+        if (savedInstanceState == null) addRequested.value = intent?.action == ACTION_ADD_EXPENSE
         setContent {
             GastosTheme {
                 val vm: MainViewModel = viewModel(factory = MainViewModel.factory(app))
-                AppRoot(vm)
+                AppRoot(vm, addRequested.value) { addRequested.value = false }
             }
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        // Si el sistema detuvo el servicio (algunos fabricantes lo hacen), se vuelve a conectar.
-        if (hasNotificationAccess(this)) {
-            NotificationListenerService.requestRebind(ComponentName(this, PaymentNotificationListener::class.java))
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_ADD_EXPENSE) addRequested.value = true
     }
 }
 
@@ -72,11 +75,25 @@ private val TABS = listOf(
 )
 
 @Composable
-fun AppRoot(vm: MainViewModel) {
+fun AppRoot(vm: MainViewModel, addRequested: Boolean = false, onAddHandled: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Txn?>(null) }
     var adding by remember { mutableStateOf(false) }
+    val capture by vm.capture.collectAsStateWithLifecycle()
+
+    // Desde el widget "Agregar gasto": se abre el formulario en el mes actual.
+    LaunchedEffect(addRequested) {
+        if (addRequested) {
+            vm.thisMonth()
+            editing = null
+            adding = true
+            onAddHandled()
+        }
+    }
+
+    // Cada vez que se abre la app: si hay permiso pero la captura no está conectada, se repara.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkCapture() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -117,10 +134,10 @@ fun AppRoot(vm: MainViewModel) {
             }
             Column {
                 when (tab) {
-                    0 -> DashboardScreen(s)
+                    0 -> DashboardScreen(s, capture, vm::repairCapture)
                     1 -> TransactionsScreen(s) { editing = it }
                     2 -> PocketsScreen(s, vm)
-                    else -> SettingsScreen(s, vm)
+                    else -> SettingsScreen(s, vm, capture)
                 }
             }
 

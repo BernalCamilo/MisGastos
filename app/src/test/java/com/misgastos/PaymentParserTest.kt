@@ -63,6 +63,27 @@ class PaymentParserTest {
         assertNull(PaymentParser.parse(bank, "Nequi", "Pagaste $12.000 a RAPPI COLOMBIA.")!!.cardName)
     }
 
+    @Test fun nuApproved() {
+        val p = PaymentParser.parse("com.nu.production", "Compra aprobada por \$43.200,00",
+            "Tu compra en Rappi por \$43.200,00 con tu tarjeta terminada en 1178 ha sido APROBADA.")!!
+        assertEquals(43200L, p.amount)
+        assertEquals("Rappi", p.merchant)
+        // "terminada en 1178" no es un nombre de tarjeta: el medio de pago sale de la app (Nu).
+        assertNull(p.cardName)
+    }
+
+    @Test fun rejectedAreIgnored() {
+        val nu = "com.nu.production"
+        val title = "Compra rechazada por \$43.200,00"
+        val text = "Tu compra en Rappi por \$43.200,00 con tu tarjeta terminada en 1178 ha sido RECHAZADA " +
+            "por motivo de: límite insuficiente. Puedes aumentar tu límite en la app"
+        assertNull(PaymentParser.parse(nu, title, text))
+        assertEquals(true, PaymentParser.isRejected(title, text))
+        assertNull(PaymentParser.parse(bank, "Smart Fit - Cobro no exitoso", "No hemos logrado realizar el cobro por \$119.900"))
+        assertNull(PaymentParser.parse(bank, null, "Tu compra por \$20.000 en D1 fue declinada"))
+        assertEquals(false, PaymentParser.isRejected("Compra aprobada", "Compraste \$20.000 en D1"))
+    }
+
     @Test fun ignoresIncome() {
         assertNull(PaymentParser.parse(bank, "Nequi", "Recibiste $50.000 de JUAN PEREZ"))
     }

@@ -18,6 +18,7 @@ import com.misgastos.data.Settings
 import com.misgastos.data.Txn
 import com.misgastos.data.accumulated
 import com.misgastos.data.summarize
+import com.misgastos.notif.CaptureStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,6 +40,18 @@ data class UiState(
     val categories: List<Category>,
     val methods: List<PaymentMethod>,
     val settings: Settings,
+)
+
+enum class RepairState { IDLE, REPAIRING, FAILED }
+
+data class CaptureUi(
+    /** El usuario dio acceso a notificaciones. */
+    val access: Boolean,
+    /** El servicio está conectado y recibiendo notificaciones ahora mismo. */
+    val connected: Boolean,
+    val lastNotification: Long,
+    val lastConnected: Long,
+    val repair: RepairState,
 )
 
 class MainViewModel(app: GastosApp) : ViewModel() {
@@ -78,6 +91,37 @@ class MainViewModel(app: GastosApp) : ViewModel() {
         dao.rules().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val log: StateFlow<List<NotificationLog>> =
         dao.log().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // ---------- Estado de la captura automática ----------
+
+    private val appContext = app
+    private val _access = MutableStateFlow(CaptureStatus.hasAccess(app))
+    private val _repair = MutableStateFlow(RepairState.IDLE)
+
+    val capture: StateFlow<CaptureUi> = combine(
+        _access, CaptureStatus.connected, CaptureStatus.lastNotification, CaptureStatus.lastConnected, _repair,
+    ) { access, connected, lastNotif, lastConn, repair ->
+        CaptureUi(access, connected, lastNotif, lastConn, repair)
+    }.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000),
+        CaptureUi(_access.value, CaptureStatus.connected.value, 0L, 0L, RepairState.IDLE),
+    )
+
+    /** Al abrir la app: actualiza el permiso y, si hace falta, reconecta la captura. */
+    fun checkCapture() {
+        _access.value = CaptureStatus.hasAccess(appContext)
+        if (_access.value && !CaptureStatus.connected.value && _repair.value != RepairState.REPAIRING) repairCapture()
+    }
+
+    fun repairCapture() {
+        if (_repair.value == RepairState.REPAIRING) return
+        viewModelScope.launch {
+            _repair.value = RepairState.REPAIRING
+            val ok = CaptureStatus.ensureConnected(appContext)
+            _access.value = CaptureStatus.hasAccess(appContext)
+            _repair.value = if (ok || !_access.value) RepairState.IDLE else RepairState.FAILED
+        }
+    }
 
     fun prevMonth() { _month.value = _month.value.minusMonths(1) }
     fun nextMonth() { _month.value = _month.value.plusMonths(1) }

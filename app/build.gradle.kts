@@ -13,8 +13,8 @@ android {
         applicationId = "com.misgastos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 11
+        versionName = "1.10"
     }
 
     buildTypes {
@@ -45,6 +45,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
+    implementation("androidx.glance:glance-appwidget:1.1.0")
 
     val room = "2.6.1"
     implementation("androidx.room:room-runtime:$room")

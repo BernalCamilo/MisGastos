@@ -4,9 +4,35 @@ import android.app.Application
 import com.misgastos.data.AppDatabase
 import com.misgastos.data.Prefs
 import com.misgastos.data.Repository
+import com.misgastos.notif.CaptureStatus
+import com.misgastos.widget.updateAllWidgets
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.launch
 
 class GastosApp : Application() {
     val db by lazy { AppDatabase.create(this) }
     val prefs by lazy { Prefs(this) }
     val repository by lazy { Repository(db.dao(), prefs) }
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @OptIn(FlowPreview::class)
+    override fun onCreate() {
+        super.onCreate()
+        CaptureStatus.init(this)
+
+        // Los widgets se actualizan cada vez que cambian los gastos, bolsillos o presupuestos
+        // (también cuando la captura automática registra un pago).
+        appScope.launch {
+            val dao = db.dao()
+            combine(dao.txns(), dao.pockets(), dao.budgets()) { _, _, _ -> }
+                .debounce(1_000)
+                .collect { runCatching { updateAllWidgets(this@GastosApp) } }
+        }
+    }
 }
