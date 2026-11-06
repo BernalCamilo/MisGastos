@@ -91,6 +91,56 @@ interface AppDao {
     @Query("UPDATE transactions SET paymentMethodId = NULL WHERE paymentMethodId = :id")
     suspend fun clearMethod(id: Long)
 
+    // Personas
+    @Query("SELECT * FROM people ORDER BY name COLLATE NOCASE")
+    fun people(): Flow<List<Person>>
+
+    @Query("SELECT * FROM people")
+    suspend fun peopleOnce(): List<Person>
+
+    @Insert
+    suspend fun insertPerson(p: Person): Long
+
+    @Update
+    suspend fun updatePerson(p: Person)
+
+    @Query("DELETE FROM people WHERE id = :id")
+    suspend fun deletePerson(id: Long)
+
+    @Query("UPDATE loans SET personId = :toId, person = :toName WHERE personId = :fromId")
+    suspend fun moveLoans(fromId: Long, toId: Long, toName: String)
+
+    @Query("UPDATE loans SET person = :name WHERE personId = :personId")
+    suspend fun renameLoans(personId: Long, name: String)
+
+    @Query("SELECT COUNT(*) FROM loans WHERE personId = :personId")
+    suspend fun loanCount(personId: Long): Int
+
+    // Préstamos
+    @Query("SELECT * FROM loans ORDER BY createdAt DESC")
+    fun loans(): Flow<List<Loan>>
+
+    @Query("SELECT * FROM loans")
+    suspend fun loansOnce(): List<Loan>
+
+    @Query("SELECT * FROM loans WHERE txnId = :txnId")
+    suspend fun loansForTxn(txnId: Long): List<Loan>
+
+    @Insert
+    suspend fun insertLoan(l: Loan): Long
+
+    @Update
+    suspend fun updateLoan(l: Loan)
+
+    @Query("DELETE FROM loans WHERE id = :id")
+    suspend fun deleteLoan(id: Long)
+
+    @Query("DELETE FROM loans WHERE txnId = :txnId")
+    suspend fun deleteLoansForTxn(txnId: Long)
+
+    @Query("UPDATE loans SET paidAt = :paidAt WHERE id IN (:ids)")
+    suspend fun setLoansPaid(ids: List<Long>, paidAt: Long?)
+
     // Movimientos
     @Query("SELECT * FROM transactions ORDER BY timestamp DESC")
     fun txns(): Flow<List<Txn>>

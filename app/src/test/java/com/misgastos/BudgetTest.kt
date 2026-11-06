@@ -1,6 +1,9 @@
 package com.misgastos
 
 import com.misgastos.data.Budget
+import com.misgastos.data.Loan
+import com.misgastos.data.lentByTxn
+import com.misgastos.data.myAmount
 import com.misgastos.data.Pocket
 import com.misgastos.data.PocketBudget
 import com.misgastos.data.Settings
@@ -29,6 +32,42 @@ class BudgetTest {
         assertEquals(800_000L, s.balance)
         assertEquals(215_290L, s.totalSpent)
         assertEquals(224_710L, s.pockets.first { it.pocket.id == 2L }.remaining)
+    }
+
+    @Test fun loansCountOnlyMyShare() {
+        // Pago la comida de dos: $100.000, presto $50.000 a un amigo.
+        val dinner = txn(nov, 100_000).copy(id = 7)
+        val lent = lentByTxn(listOf(Loan(txnId = 7, person = "Andrés", amount = 50_000, createdAt = 0)))
+        val s = summarize(nov, listOf(general, lunch), emptyList(), emptyList(), mapOf(nov to listOf(dinner)), lent)
+        assertEquals(50_000L, s.spent)
+        assertEquals(50_000L, s.totalSpent)
+        assertEquals(950_000L, s.balance)
+        // Cuando paga, sigue contando solo mi parte (el préstamo pagado sigue restando).
+        val paid = lentByTxn(listOf(Loan(txnId = 7, person = "Andrés", amount = 50_000, createdAt = 0, paidAt = 1)))
+        assertEquals(50_000L, summarize(nov, listOf(general), emptyList(), emptyList(), mapOf(nov to listOf(dinner)), paid).spent)
+        // Nunca negativo
+        assertEquals(0L, myAmount(dinner, mapOf(7L to 150_000L)))
+    }
+
+    @Test fun pocketsFromMainDeductFromMonthBudget() {
+        // General $200.000 + Almuerzos $300.000 (se pasa $60.000 de su presupuesto de $240.000).
+        val txns = mapOf(nov to listOf(txn(nov, 200_000), txn(nov, 300_000, 2)))
+        val separate = summarize(nov, listOf(general, lunch), emptyList(), emptyList(), txns)
+        assertEquals(200_000L, separate.spent)
+        assertEquals(800_000L, separate.balance)
+        assertEquals(740_000L, separate.accumulatedDelta) // el exceso de Almuerzos sí se resta
+
+        val fromMain = summarize(nov, listOf(general, lunch), emptyList(), emptyList(), txns, pocketsFromMain = true)
+        assertEquals(1_000_000L, fromMain.budget)
+        assertEquals(500_000L, fromMain.spent)
+        assertEquals(500_000L, fromMain.balance)
+        assertEquals(500_000L, fromMain.accumulatedDelta) // ya incluye todo, no se resta dos veces
+        assertEquals(-60_000L, fromMain.pockets.first { it.pocket.id == 2L }.remaining)
+        // El bolsillo General suma lo de todos los bolsillos.
+        assertEquals(500_000L, fromMain.pockets.first { it.pocket.isDefault }.spent)
+        assertEquals(500_000L, fromMain.pockets.first { it.pocket.isDefault }.remaining)
+        // Apagado: General solo cuenta lo suyo.
+        assertEquals(200_000L, separate.pockets.first { it.pocket.isDefault }.spent)
     }
 
     @Test fun budgetCarriesForward() {

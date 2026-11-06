@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AccountBox
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
@@ -65,12 +68,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Tab(val title: String, val icon: ImageVector)
+data class Tab(val title: String, val icon: ImageVector)
 
-private val TABS = listOf(
+val TABS = listOf(
     Tab("Resumen", Icons.Filled.Home),
-    Tab("Movimientos", Icons.AutoMirrored.Filled.List),
+    Tab("Gastos", Icons.AutoMirrored.Filled.List),
     Tab("Bolsillos", Icons.Filled.AccountBox),
+    Tab("Me deben", Icons.Filled.Person),
     Tab("Ajustes", Icons.Filled.Settings),
 )
 
@@ -95,9 +99,8 @@ fun AppRoot(vm: MainViewModel, addRequested: Boolean = false, onAddHandled: () -
     // Cada vez que se abre la app: si hay permiso pero la captura no está conectada, se repara.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkCapture() }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
+    GlassBackground {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val s = state
             if (tab < 3 && s != null) {
                 MonthSelector(s.month, vm::prevMonth, vm::nextMonth, vm::thisMonth)
@@ -105,42 +108,32 @@ fun AppRoot(vm: MainViewModel, addRequested: Boolean = false, onAddHandled: () -
                 Text(TABS[tab].title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(20.dp, 16.dp))
             }
-        },
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceVariant) {
-                TABS.forEachIndexed { i, t ->
-                    NavigationBarItem(
-                        selected = tab == i,
-                        onClick = { tab = i },
-                        icon = { Icon(t.icon, null) },
-                        label = { Text(t.title) },
-                    )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (s == null) {
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                } else {
+                    when (tab) {
+                        0 -> DashboardScreen(s, capture, vm::repairCapture)
+                        1 -> TransactionsScreen(s) { editing = it }
+                        2 -> PocketsScreen(s, vm)
+                        3 -> LoansScreen(s, vm)
+                        else -> SettingsScreen(s, vm, capture)
+                    }
                 }
             }
-        },
-        floatingActionButton = {
-            if (tab <= 1) {
-                FloatingActionButton(onClick = { adding = true }, containerColor = MaterialTheme.colorScheme.primary) {
-                    Icon(Icons.Filled.Add, "Agregar gasto")
-                }
-            }
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            val s = state
-            if (s == null) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
-                return@Box
-            }
-            Column {
-                when (tab) {
-                    0 -> DashboardScreen(s, capture, vm::repairCapture)
-                    1 -> TransactionsScreen(s) { editing = it }
-                    2 -> PocketsScreen(s, vm)
-                    else -> SettingsScreen(s, vm, capture)
-                }
-            }
+        }
 
+        // Barra de pestañas flotante de vidrio y botón + aparte (solo donde se agregan gastos).
+        GlassTabBar(
+            tab = tab,
+            onSelect = { tab = it },
+            showAdd = tab <= 1,
+            onAdd = { adding = true },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+
+        val s = state
+        if (s != null) {
             if (adding || editing != null) {
                 TxnDialog(
                     initial = editing,
@@ -148,12 +141,16 @@ fun AppRoot(vm: MainViewModel, addRequested: Boolean = false, onAddHandled: () -
                     categories = s.categories,
                     pockets = s.pockets,
                     methods = s.methods,
-                    onSave = { t, remember -> vm.saveTxn(t, remember); adding = false; editing = null },
+                    loans = editing?.let { e -> s.loans.filter { it.txnId == e.id } }.orEmpty(),
+                    people = s.people,
+                    onCreatePerson = vm::createPerson,
+                    onSave = { t, remember, loans -> vm.saveTxn(t, remember, loans); adding = false; editing = null },
                     onDelete = { vm.deleteTxn(it); editing = null },
                     onDismiss = { adding = false; editing = null },
                     onCreateCategory = vm::createCategory,
                     onCreatePocket = vm::createPocket,
                     onCreateMethod = vm::createMethod,
+                    pocketRemaining = s.current.pockets.associate { it.pocket.id to it.remaining },
                 )
             }
         }

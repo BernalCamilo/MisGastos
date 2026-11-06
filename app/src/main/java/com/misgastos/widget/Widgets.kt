@@ -1,5 +1,7 @@
 package com.misgastos.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -8,6 +10,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.ImageProvider
+import androidx.glance.layout.ContentScale
+import com.misgastos.R
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -16,7 +21,7 @@ import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -46,11 +51,10 @@ import com.misgastos.ui.statusColor
 
 // ---------- Estilo común (oscuro, como la app) ----------
 
-private val BG = Color(0xFF1E1E1E)
-private val FG = Color(0xFFE6E6E5)
-private val SUB = Color(0xFF9B9A97)
-private val TRACK = Color(0xFF3A3A3A)
-private val BLUE = Color(0xFF2383E2)
+// Mismo estilo de vidrio que la app: texto blanco, secundario en blanco translúcido.
+private val FG = Color.White
+private val SUB = Color(0xA6FFFFFF)
+private val TRACK = Color(0x2EFFFFFF)
 
 private fun style(size: Int, color: Color = FG, bold: Boolean = false) = TextStyle(
     color = ColorProvider(color),
@@ -72,7 +76,7 @@ private fun addExpense(context: Context): Action = actionStartActivity(
 @Composable
 private fun Card(action: Action, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = GlanceModifier.fillMaxSize().background(BG).cornerRadius(20.dp).padding(14.dp).clickable(action),
+        modifier = GlanceModifier.fillMaxSize().background(ImageProvider(R.drawable.widget_bg), ContentScale.FillBounds).cornerRadius(24.dp).padding(14.dp).clickable(action),
         content = content,
     )
 }
@@ -132,18 +136,20 @@ class PocketsWidget : GlanceAppWidget() {
         provideContent {
             Card(openApp(context)) {
                 Header("Bolsillos", monthLabel(data.month))
+                // Glance admite máximo 10 elementos por columna: cada bolsillo va en su propio bloque.
                 data.summary.pockets.take(4).forEach { row ->
-                    Spacer(GlanceModifier.height(8.dp))
-                    Row(GlanceModifier.fillMaxWidth()) {
-                        Text(row.pocket.name, style = style(13, bold = true), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
-                        Text(
-                            if (row.remaining >= 0) "Quedan ${money(row.remaining)}" else "Excedido ${money(-row.remaining)}",
-                            style = style(12, if (row.remaining < 0) Red else SUB),
-                            maxLines = 1,
-                        )
+                    Column(GlanceModifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Row(GlanceModifier.fillMaxWidth()) {
+                            Text(row.pocket.name, style = style(13, bold = true), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
+                            Text(
+                                if (row.remaining >= 0) "Quedan ${money(row.remaining)}" else "Excedido ${money(-row.remaining)}",
+                                style = style(12, if (row.remaining < 0) Red else SUB),
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(GlanceModifier.height(4.dp))
+                        Bar(row.ratio, Color(row.pocket.color))
                     }
-                    Spacer(GlanceModifier.height(4.dp))
-                    Bar(row.ratio, Color(row.pocket.color))
                 }
             }
         }
@@ -166,9 +172,9 @@ class RecentWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.height(8.dp))
                     Text("Aún no hay gastos", style = style(13, SUB))
                 }
+                // Máximo 10 elementos por columna: cada movimiento es una sola fila con margen arriba.
                 data.recent.forEach { t ->
-                    Spacer(GlanceModifier.height(8.dp))
-                    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(GlanceModifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(Color(t.color))) {}
                         Spacer(GlanceModifier.width(8.dp))
                         Column(GlanceModifier.defaultWeight()) {
@@ -194,7 +200,7 @@ class QuickAddWidget : GlanceAppWidget() {
         val data = loadWidgetSnapshot(context)
         provideContent {
             Column(
-                modifier = GlanceModifier.fillMaxSize().background(BLUE).cornerRadius(20.dp).padding(10.dp)
+                modifier = GlanceModifier.fillMaxSize().background(ImageProvider(R.drawable.widget_bg_accent), ContentScale.FillBounds).cornerRadius(24.dp).padding(10.dp)
                     .clickable(addExpense(context)),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -210,11 +216,26 @@ class QuickAddWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = QuickAddWidget()
 }
 
-/** Actualiza todos los widgets puestos en la pantalla de inicio. */
+/**
+ * Actualiza todos los widgets puestos en la pantalla de inicio.
+ *
+ * Cada espacio se actualiza según el receptor al que Android lo tiene asignado (eso no cambia),
+ * con el widget que le corresponde. No se usa updateAll(), que depende del nombre de la clase
+ * guardado por Glance y podía dibujar un widget en el espacio de otro.
+ */
 suspend fun updateAllWidgets(context: Context) {
-    SummaryWidget().updateAll(context)
-    PocketsWidget().updateAll(context)
-    RecentWidget().updateAll(context)
-    QuickAddWidget().updateAll(context)
-    CategoryWidget().updateAll(context)
+    val awm = AppWidgetManager.getInstance(context)
+    val glance = GlanceAppWidgetManager(context)
+    val widgets: List<Pair<Class<*>, GlanceAppWidget>> = listOf(
+        CategoryWidgetReceiver::class.java to CategoryWidget(),
+        SummaryWidgetReceiver::class.java to SummaryWidget(),
+        PocketsWidgetReceiver::class.java to PocketsWidget(),
+        RecentWidgetReceiver::class.java to RecentWidget(),
+        QuickAddWidgetReceiver::class.java to QuickAddWidget(),
+    )
+    for ((receiver, widget) in widgets) {
+        for (id in awm.getAppWidgetIds(ComponentName(context, receiver))) {
+            runCatching { widget.update(context, glance.getGlanceIdBy(id)) }
+        }
+    }
 }

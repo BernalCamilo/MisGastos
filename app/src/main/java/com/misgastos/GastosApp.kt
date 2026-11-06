@@ -26,11 +26,11 @@ class GastosApp : Application() {
         super.onCreate()
         CaptureStatus.init(this)
 
-        // Los widgets se actualizan cada vez que cambian los gastos, bolsillos o presupuestos
+        // Los widgets se actualizan cada vez que cambian los gastos, bolsillos, presupuestos, préstamos o ajustes
         // (también cuando la captura automática registra un pago).
         appScope.launch {
             val dao = db.dao()
-            combine(dao.txns(), dao.pockets(), dao.budgets()) { _, _, _ -> }
+            combine(dao.txns(), dao.pockets(), dao.budgets(), dao.loans(), prefs.settings) { _, _, _, _, _ -> }
                 .debounce(1_000)
                 .collect { runCatching { updateAllWidgets(this@GastosApp) } }
         }

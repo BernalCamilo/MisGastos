@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fondo de los widgets: azul noche con manchas de color, como la app. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="160dp" android:height="100dp"
+    android:viewportWidth="160" android:viewportHeight="100">
+    <path android:pathData="M0,0h160v100h-160z" android:fillColor="#0B1026" />
+    <path android:pathData="M0,0h160v100h-160z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="10" android:centerY="0" android:gradientRadius="110"
+                android:startColor="#992383E2" android:endColor="#002383E2" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0h160v100h-160z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="160" android:centerY="70" android:gradientRadius="100"
+                android:startColor="#804DAB7A" android:endColor="#004DAB7A" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0h160v100h-160z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="20" android:centerY="110" android:gradientRadius="90"
+                android:startColor="#73B98CE0" android:endColor="#00B98CE0" />
+        </aapt:attr>
+    </path>
+    <!-- Velo de vidrio -->
+    <path android:pathData="M0,0h160v100h-160z" android:fillColor="#0FFFFFFF" />
+</vector>

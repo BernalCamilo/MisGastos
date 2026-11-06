@@ -48,39 +48,42 @@ import com.misgastos.data.Slice
 import java.time.YearMonth
 
 @Composable
+/** Tarjeta de vidrio (esquinas de 24 dp, concéntricas con la pantalla). */
 fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+    Column(
+        modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (title != null) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-            content()
+        if (title != null) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
+        content()
     }
 }
 
 @Composable
+/** Selector de mes en forma de pastilla de vidrio: ‹ Noviembre 2026 ›. */
 fun MonthSelector(month: YearMonth, onPrev: () -> Unit, onNext: () -> Unit, onToday: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconButton(onClick = onPrev) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior") }
-        Column(
-            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onToday).padding(vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+            Modifier.glass(RoundedCornerShape(50)).height(44.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(monthLabel(month), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            if (month != YearMonth.now()) {
-                Text("Toca para volver al mes actual", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            IconButton(onClick = onPrev) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior") }
+            Text(
+                monthLabel(month),
+                Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onToday).padding(horizontal = 6.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            )
+            IconButton(onClick = onNext) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente") }
         }
-        IconButton(onClick = onNext) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente") }
+        if (month != YearMonth.now()) {
+            Text("Toca el mes para volver al actual", Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

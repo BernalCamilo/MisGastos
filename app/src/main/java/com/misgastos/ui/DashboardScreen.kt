@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.misgastos.data.PocketRow
 import java.time.YearMonth
 
@@ -28,10 +29,41 @@ fun DashboardScreen(s: UiState, capture: CaptureUi, onRepairCapture: () -> Unit)
     val prev = s.previous
     val mainName = cur.main?.pocket?.name ?: "principal"
     LazyColumn(
-        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 120.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { CaptureBanner(capture, onRepairCapture) }
+        item { Hero(cur, s.month) }
+        // Tarjetas rápidas: el primer bolsillo aparte y lo que te deben.
+        val quickPocket = cur.others.firstOrNull()
+        if (quickPocket != null || s.owedToMe > 0) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (quickPocket != null) {
+                        val over = quickPocket.remaining < 0
+                        MiniCard(
+                            Modifier.weight(1f),
+                            title = quickPocket.pocket.name,
+                            caption = if (over) "excedido" else "quedan",
+                            value = money(kotlin.math.abs(quickPocket.remaining)),
+                            detail = "de ${money(quickPocket.budget)}",
+                            valueColor = if (over) Red else Color.White,
+                        )
+                    }
+                    if (s.owedToMe > 0) {
+                        val debtors = s.loans.filter { it.paidAt == null }.map { it.personId ?: it.person }.toSet().size
+                        MiniCard(
+                            Modifier.weight(1f),
+                            title = "Te deben",
+                            caption = "en total",
+                            value = money(s.owedToMe),
+                            detail = if (debtors == 1) "1 persona" else "$debtors personas",
+                            valueColor = Amber,
+                        )
+                    }
+                }
+            }
+        }
         item {
             Panel {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -67,7 +99,9 @@ fun DashboardScreen(s: UiState, capture: CaptureUi, onRepairCapture: () -> Unit)
                 LabelValue("Gasto del mes", money(cur.spent))
                 LabelValue("Balance del mes", money(cur.balance), if (cur.balance < 0) Red else Green)
                 ProgressWithPercent(cur.ratio)
-                Text("Bolsillo $mainName", style = MaterialTheme.typography.bodySmall,
+                if (s.owedToMe > 0) LabelValue("Te deben (préstamos)", money(s.owedToMe), Amber)
+                Text(if (cur.pocketsFromMain) "Incluye todos los bolsillos" else "Bolsillo $mainName",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -80,7 +114,8 @@ fun DashboardScreen(s: UiState, capture: CaptureUi, onRepairCapture: () -> Unit)
                         PocketSummary(row, s.month)
                     }
                     Text(
-                        "Tienen su propio presupuesto: no se descuentan del presupuesto del mes y lo que sobra al terminar el mes se pierde.",
+                        if (cur.pocketsFromMain) "Son parte del presupuesto del mes: lo que gastes en ellos también se descuenta arriba."
+                        else "Tienen su propio presupuesto: no se descuentan del presupuesto del mes y lo que sobra al terminar el mes se pierde.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -102,6 +137,64 @@ fun DashboardScreen(s: UiState, capture: CaptureUi, onRepairCapture: () -> Unit)
                 }
             }
         }
+    }
+}
+
+/** Lo más importante primero: cuánto te queda este mes y cuánto puedes gastar por día. */
+@Composable
+private fun Hero(cur: com.misgastos.data.MonthSummary, month: YearMonth) {
+    val now = YearMonth.now()
+    val left = cur.balance
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+        Text(
+            if (left >= 0) (if (month == now) "Disponible este mes" else "Te sobró este mes") else "Te pasaste del presupuesto",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            money(kotlin.math.abs(left)),
+            fontSize = 42.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp,
+            color = if (left < 0) Red else Color.White,
+            style = MaterialTheme.typography.displaySmall,
+        )
+        val detail = when {
+            month == now -> {
+                val today = java.time.LocalDate.now()
+                val daysLeft = month.lengthOfMonth() - today.dayOfMonth + 1
+                val perDay = if (left > 0) left / daysLeft else 0L
+                "de ${money(cur.budget)} · quedan $daysLeft ${if (daysLeft == 1) "día" else "días"} · ${money(perDay)}/día"
+            }
+            month < now -> "de ${money(cur.budget)} · mes cerrado"
+            else -> "de ${money(cur.budget)} · mes por empezar"
+        }
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        ProgressLine(cur.ratio, statusColor(cur.ratio), height = 8.dp)
+    }
+}
+
+/**
+ * Tarjeta pequeña de vidrio que se lee de arriba hacia abajo con un solo protagonista:
+ * título (pequeño) · leyenda (más pequeña) · VALOR (grande) · detalle (pequeño).
+ */
+@Composable
+private fun MiniCard(
+    modifier: Modifier,
+    title: String,
+    caption: String,
+    value: String,
+    detail: String,
+    valueColor: Color,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(modifier.glass(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = muted, maxLines = 1)
+        Spacer(Modifier.height(6.dp))
+        Text(caption, fontSize = 11.sp, color = muted, maxLines = 1)
+        Text(
+            value, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = valueColor, maxLines = 1,
+            letterSpacing = (-0.5).sp, style = MaterialTheme.typography.headlineSmall,
+        )
+        Text(detail, fontSize = 12.sp, color = muted, maxLines = 1)
     }
 }
 

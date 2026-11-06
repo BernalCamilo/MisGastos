@@ -13,15 +13,15 @@ android {
         applicationId = "com.misgastos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.10"
+        versionCode = 20
+        versionName = "2.1"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Firmado con la clave de depuración para poder instalarlo directamente.
             signingConfig = signingConfigs.getByName("debug")
         }

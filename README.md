@@ -6,11 +6,23 @@ bolsillos y categorías.
 
 ## Funciones
 
-- **Resumen del mes**: dona por categoría, presupuesto, gasto, balance y dinero acumulado.
+- **Diseño de vidrio** (inspirado en "Liquid Glass"): fondo azul noche con manchas de color,
+  tarjetas translúcidas, barra de pestañas flotante y cifras tabulares.
+- **Resumen del mes**: arriba, lo disponible del mes y cuánto puedes gastar por día; luego
+  bolsillos, lo que te deben, dona por categoría, dinero acumulado y mes anterior.
   Se puede navegar a cualquier mes.
-- **Bolsillos**: el bolsillo principal es el presupuesto del mes; los demás (ej. Almuerzos)
-  tienen su propio presupuesto y su sobrante se pierde al terminar el mes.
-- **Movimientos**: búsqueda y filtros por categoría, bolsillo, medio de pago y origen.
+- **Nuevo gasto** en una hoja desde abajo: el valor es el campo principal; luego comercio,
+  categoría, bolsillo (con lo que le queda), medio de pago, préstamos, nota, "Recordar
+  categoría" para el comercio y un resumen "Así queda". Al crear se guarda con la fecha de hoy;
+  la fecha se cambia al editar.
+- **Bolsillos**: el principal es el presupuesto del mes. Un ajuste define si los demás
+  (ej. Almuerzos) van aparte, con su propio presupuesto y sobrante que se pierde, o si se
+  descuentan del presupuesto del mes.
+- **Préstamos**: desde un gasto se presta todo, en partes iguales (eligiendo cuántas partes
+  pagas tú) o con montos a mano. Solo cuenta como gasto tu parte. Las personas se eligen de
+  una lista (sin duplicados: "julian" = "Julián") y se pueden unir. La pestaña "Me deben"
+  agrupa por persona, permite marcar "Pagó" y guarda un historial.
+- **Gastos**: búsqueda y filtros por categoría, bolsillo, medio de pago y origen.
 - **Medios de pago**: se detectan del nombre de la tarjeta en la notificación
   (ej. "COP4,300.00 con Rappi" → Rappi). Si no trae nombre ("tarjeta terminada en 1178"),
   se usa la app que notificó (ej. Nu).
@@ -23,7 +35,8 @@ bolsillos y categorías.
     detención forzada o el limpiador de Xiaomi), la app lo detecta al abrirse y lo reconecta.
     El estado se ve en Ajustes y hay un aviso en el Resumen si no se pudo.
   - Registro de notificaciones en Ajustes para revisar qué se capturó.
-- **Widgets** para la pantalla de inicio (Jetpack Glance), con vista previa real:
+- **Widgets** para la pantalla de inicio (Jetpack Glance), con el mismo estilo de vidrio y
+  vista previa real:
   - *Gasto por categoría*: dona con el porcentaje de cada categoría.
   - *Resumen del mes*: gastado, presupuesto, % y balance.
   - *Bolsillos*: lo que queda en cada bolsillo.

@@ -68,6 +68,31 @@ data class Txn(
 }
 
 /**
+ * Parte de un gasto que pagaste por otra persona y que te debe (ej. pagaste la comida de dos).
+ * Esa parte no cuenta como gasto tuyo desde que se crea; cuando [paidAt] tiene valor, ya te pagó
+ * y pasa al historial.
+ */
+@Entity(tableName = "loans", indices = [Index("txnId")])
+data class Loan(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val txnId: Long,
+    /** Nombre de la persona (copia del nombre en [Person], para mostrar). */
+    val person: String,
+    val amount: Long,
+    val createdAt: Long,
+    val paidAt: Long? = null,
+    /** Persona que debe ([Person.id]). Todos los préstamos de una persona se agrupan por aquí. */
+    val personId: Long? = null,
+)
+
+/** Persona a la que le prestas. Se crea una sola vez y luego se elige de la lista. */
+@Entity(tableName = "people")
+data class Person(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+)
+
+/**
  * Medio de pago: efectivo, una tarjeta, Nequi, etc. Si tiene [last4], los pagos automáticos
  * cuya notificación mencione esos 4 dígitos se le asignan solos.
  */

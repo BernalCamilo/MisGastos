@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.MisGastos" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#191919</item>
-        <item name="android:navigationBarColor">#191919</item>
-        <item name="android:windowBackground">#191919</item>
+        <item name="android:statusBarColor">#0B1026</item>
+        <item name="android:navigationBarColor">#0B1026</item>
+        <item name="android:windowBackground">#0B1026</item>
     </style>
 </resources>

@@ -45,7 +45,7 @@ fun PocketsScreen(s: UiState, vm: MainViewModel) {
     val cur = s.current
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 120.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -53,8 +53,12 @@ fun PocketsScreen(s: UiState, vm: MainViewModel) {
                 LabelValue("Presupuesto del mes", money(cur.budget))
                 LabelValue("Gastado (todos los bolsillos)", money(cur.totalSpent))
                 Text(
-                    "El presupuesto del mes es el del bolsillo por defecto. Los demás bolsillos tienen su propio presupuesto, " +
-                        "y lo que les sobre al terminar el mes se pierde. Los cambios que hagas aquí aplican a ${monthLabel(s.month)}.",
+                    (if (cur.pocketsFromMain)
+                        "El presupuesto del mes es el del bolsillo por defecto, y lo que gastes en cualquier bolsillo se descuenta de él. "
+                    else
+                        "El presupuesto del mes es el del bolsillo por defecto. Los demás bolsillos tienen su propio presupuesto, " +
+                            "y lo que les sobre al terminar el mes se pierde. ") +
+                        "Puedes cambiar esto en Ajustes → Bolsillos. Los cambios que hagas aquí aplican a ${monthLabel(s.month)}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

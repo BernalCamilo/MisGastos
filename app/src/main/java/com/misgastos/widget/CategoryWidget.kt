@@ -13,6 +13,8 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.layout.ContentScale
+import com.misgastos.R
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -59,7 +61,7 @@ class CategoryWidget : GlanceAppWidget() {
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             )
             Row(
-                modifier = GlanceModifier.fillMaxSize().background(Color(0xFF1E1E1E)).cornerRadius(20.dp)
+                modifier = GlanceModifier.fillMaxSize().background(ImageProvider(R.drawable.widget_bg), ContentScale.FillBounds).cornerRadius(24.dp)
                     .padding(12.dp).clickable(open),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -69,32 +71,32 @@ class CategoryWidget : GlanceAppWidget() {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             "COP ${compact(total)}",
-                            style = TextStyle(ColorProvider(Color(0xFFE6E6E5)), 15.sp, FontWeight.Bold, textAlign = TextAlign.Center),
+                            style = TextStyle(ColorProvider(Color.White), 15.sp, FontWeight.Bold, textAlign = TextAlign.Center),
                             maxLines = 1,
                         )
-                        Text("gastado", style = TextStyle(ColorProvider(Color(0xFF9B9A97)), 10.sp), maxLines = 1)
+                        Text("gastado", style = TextStyle(ColorProvider(Color(0xA6FFFFFF)), 10.sp), maxLines = 1)
                     }
                 }
                 Spacer(GlanceModifier.width(12.dp))
                 // Leyenda
                 Column(GlanceModifier.defaultWeight().fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(monthLabel(data.month), style = TextStyle(ColorProvider(Color(0xFF9B9A97)), 12.sp, FontWeight.Bold), maxLines = 1)
+                    Text(monthLabel(data.month), style = TextStyle(ColorProvider(Color(0xA6FFFFFF)), 12.sp, FontWeight.Bold), maxLines = 1)
                     if (slices.isEmpty()) {
                         Spacer(GlanceModifier.height(6.dp))
-                        Text("Sin gastos este mes", style = TextStyle(ColorProvider(Color(0xFF9B9A97)), 12.sp))
+                        Text("Sin gastos este mes", style = TextStyle(ColorProvider(Color(0xA6FFFFFF)), 12.sp))
                     }
+                    // Máximo 10 elementos por columna: cada categoría es una sola fila con margen arriba.
                     slices.forEach { s ->
-                        Spacer(GlanceModifier.height(5.dp))
-                        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(GlanceModifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(Color(s.color))) {}
                             Spacer(GlanceModifier.width(6.dp))
                             Text(
-                                s.name, style = TextStyle(ColorProvider(Color(0xFFE6E6E5)), 12.sp),
+                                s.name, style = TextStyle(ColorProvider(Color.White), 12.sp),
                                 modifier = GlanceModifier.defaultWeight(), maxLines = 1,
                             )
                             Text(
                                 percent(if (total > 0) s.amount.toFloat() / total else 0f),
-                                style = TextStyle(ColorProvider(Color(0xFF9B9A97)), 12.sp),
+                                style = TextStyle(ColorProvider(Color(0xA6FFFFFF)), 12.sp),
                             )
                         }
                     }
@@ -127,7 +129,7 @@ private fun drawDonut(slices: List<Slice>, total: Long, px: Int): Bitmap {
         strokeWidth = stroke
     }
     if (total <= 0 || slices.isEmpty()) {
-        paint.color = 0xFF3A3A3A.toInt()
+        paint.color = 0x2EFFFFFF
         canvas.drawArc(rect, 0f, 360f, false, paint)
         return bmp
     }

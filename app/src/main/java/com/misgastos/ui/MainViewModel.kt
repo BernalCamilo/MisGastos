@@ -10,7 +10,11 @@ import com.misgastos.data.Budget
 import com.misgastos.data.Category
 import com.misgastos.data.MerchantRule
 import com.misgastos.data.MonthSummary
+import com.misgastos.data.Loan
 import com.misgastos.data.NotificationLog
+import com.misgastos.data.Person
+import com.misgastos.data.lentByTxn
+import com.misgastos.data.myAmount
 import com.misgastos.data.PaymentMethod
 import com.misgastos.data.Pocket
 import com.misgastos.data.PocketBudget
@@ -40,7 +44,19 @@ data class UiState(
     val categories: List<Category>,
     val methods: List<PaymentMethod>,
     val settings: Settings,
-)
+    /** Todos los préstamos (pendientes y pagados). */
+    val loans: List<Loan>,
+    /** Personas a las que se les presta. */
+    val people: List<Person>,
+    /** Total prestado por gasto (id del gasto -> monto). */
+    val lent: Map<Long, Long>,
+    /** Todos los gastos por id (para mostrar de qué gasto viene cada préstamo). */
+    val txnsById: Map<Long, Txn>,
+) {
+    /** Lo que realmente gastaste tú en un movimiento. */
+    fun mine(t: Txn) = myAmount(t, lent)
+    val owedToMe: Long get() = loans.filter { it.paidAt == null }.sumOf { it.amount }
+}
 
 enum class RepairState { IDLE, REPAIRING, FAILED }
 
@@ -66,24 +82,36 @@ class MainViewModel(app: GastosApp) : ViewModel() {
         val budgets: List<PocketBudget>,
         val categories: List<Category>,
         val methods: List<PaymentMethod>,
+        val txns: List<Txn>,
         val txnsByMonth: Map<YearMonth, List<Txn>>,
+        val loans: List<Loan> = emptyList(),
+        val people: List<Person> = emptyList(),
     )
 
-    private val data = combine(dao.pockets(), dao.budgets(), dao.categories(), dao.paymentMethods(), dao.txns()) { p, b, c, pm, t ->
-        Data(p, b, c, pm, t.groupBy { Budget.monthOf(it.timestamp) })
-    }
+    private val data = combine(
+        combine(dao.pockets(), dao.budgets(), dao.categories(), dao.paymentMethods(), dao.txns()) { p, b, c, pm, t ->
+            Data(p, b, c, pm, t, t.groupBy { Budget.monthOf(it.timestamp) })
+        },
+        dao.loans(),
+        dao.people(),
+    ) { d, loans, people -> d.copy(loans = loans, people = people) }
 
     val state: StateFlow<UiState?> = combine(data, _month, prefs.settings) { d, m, s ->
+        val lent = lentByTxn(d.loans)
         UiState(
             month = m,
-            current = summarize(m, d.pockets, d.budgets, d.categories, d.txnsByMonth),
-            previous = summarize(m.minusMonths(1), d.pockets, d.budgets, d.categories, d.txnsByMonth),
-            accumulated = accumulated(s, m, d.pockets, d.budgets, d.txnsByMonth),
+            current = summarize(m, d.pockets, d.budgets, d.categories, d.txnsByMonth, lent, s.pocketsFromMain),
+            previous = summarize(m.minusMonths(1), d.pockets, d.budgets, d.categories, d.txnsByMonth, lent, s.pocketsFromMain),
+            accumulated = accumulated(s, m, d.pockets, d.budgets, d.txnsByMonth, lent),
             pockets = d.pockets,
             budgets = d.budgets,
             categories = d.categories,
             methods = d.methods,
             settings = s,
+            loans = d.loans,
+            people = d.people,
+            lent = lent,
+            txnsById = d.txns.associateBy { it.id },
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -129,7 +157,25 @@ class MainViewModel(app: GastosApp) : ViewModel() {
 
     private fun io(block: suspend () -> Unit) = viewModelScope.launch(Dispatchers.IO) { block() }
 
-    fun saveTxn(t: Txn, remember: Boolean) = io { repo.saveTxn(t, remember) }
+    fun saveTxn(t: Txn, remember: Boolean, loans: List<Loan>? = null) = io { repo.saveTxn(t, remember, loans) }
+    fun setLoansPaid(ids: List<Long>, paid: Boolean) = io { repo.setLoansPaid(ids, paid) }
+
+    /** Crea la persona (o usa la que ya existe con ese nombre) y devuelve su id. */
+    fun createPerson(name: String, onCreated: (Long) -> Unit) = viewModelScope.launch {
+        onCreated(withContext(Dispatchers.IO) { repo.createPerson(name) })
+    }
+
+    /** Busca una persona con ese nombre (ignorando mayúsculas y tildes). */
+    fun findPerson(name: String, onResult: (Person?) -> Unit) = viewModelScope.launch {
+        onResult(withContext(Dispatchers.IO) { repo.findPerson(name) })
+    }
+
+    fun renamePerson(p: Person, name: String) = io { repo.renamePerson(p, name) }
+
+    /** Devuelve false (en [onResult]) si la persona tiene préstamos y no se puede borrar. */
+    fun deletePerson(p: Person, onResult: (Boolean) -> Unit) = viewModelScope.launch {
+        onResult(withContext(Dispatchers.IO) { repo.deletePerson(p) })
+    }
     fun deleteTxn(t: Txn) = io { repo.deleteTxn(t) }
 
     fun addPocket(name: String, color: Long, budget: Long) = io { repo.addPocket(name, color, budget, _month.value) }

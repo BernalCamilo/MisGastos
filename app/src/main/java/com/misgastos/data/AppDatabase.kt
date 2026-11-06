@@ -10,9 +10,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         Pocket::class, PocketBudget::class, Category::class, Txn::class, MerchantRule::class,
-        NotificationLog::class, PaymentMethod::class, SeenNotification::class,
+        NotificationLog::class, PaymentMethod::class, SeenNotification::class, Loan::class, Person::class,
     ],
-    version = 4,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -22,7 +22,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "misgastos.db")
                 .addCallback(Seed)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
 
         private const val CASH = "INSERT INTO payment_methods (name, color, last4) VALUES ('Efectivo', ${0xFF4DAB7A}, NULL)"
@@ -55,6 +55,36 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `seen_notifications` ADD COLUMN `packageName` TEXT")
                 db.execSQL("ALTER TABLE `seen_notifications` ADD COLUMN `notifId` INTEGER")
                 db.execSQL("ALTER TABLE `seen_notifications` ADD COLUMN `tag` TEXT")
+            }
+        }
+
+        /** v4 -> v5: préstamos (partes de un gasto que te deben). */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `loans` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`txnId` INTEGER NOT NULL, `person` TEXT NOT NULL, `amount` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `paidAt` INTEGER)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_loans_txnId` ON `loans` (`txnId`)")
+            }
+        }
+
+        /**
+         * v5 -> v6: lista de personas. Las personas se crean a partir de los nombres que ya había en
+         * los préstamos (sin distinguir mayúsculas) y cada préstamo queda enlazado a su persona.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `people` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL)"
+                )
+                db.execSQL("INSERT INTO people (name) SELECT TRIM(person) FROM loans GROUP BY LOWER(TRIM(person))")
+                db.execSQL("ALTER TABLE `loans` ADD COLUMN `personId` INTEGER")
+                db.execSQL(
+                    "UPDATE loans SET personId = (SELECT p.id FROM people p WHERE LOWER(p.name) = LOWER(TRIM(loans.person))), " +
+                        "person = (SELECT p.name FROM people p WHERE LOWER(p.name) = LOWER(TRIM(loans.person)))"
+                )
             }
         }
     }

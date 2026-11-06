@@ -1,6 +1,31 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package com.misgastos.ui
 
 import android.app.DatePickerDialog
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -15,7 +40,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.misgastos.data.Loan
+import com.misgastos.data.Person
 import com.misgastos.data.PaymentMethod
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -86,7 +114,7 @@ fun TransactionsScreen(s: UiState, onEdit: (Txn) -> Unit) {
     }
     val byDay = filtered.groupBy { localDate(it.timestamp) }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp)) {
+    LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 120.dp)) {
         item {
             OutlinedTextField(
                 value = query,
@@ -132,7 +160,7 @@ fun TransactionsScreen(s: UiState, onEdit: (Txn) -> Unit) {
             Panel {
                 if (anyFilter) {
                     LabelValue("Resultados", "${filtered.size} de ${cur.txns.size}")
-                    LabelValue("Total filtrado", money(filtered.sumOf { it.amount }))
+                    LabelValue("Total filtrado", money(filtered.sumOf { s.mine(it) }))
                 } else {
                     LabelValue("Movimientos", cur.txns.size.toString())
                     LabelValue("Total gastado (todos los bolsillos)", money(cur.totalSpent))
@@ -164,7 +192,7 @@ fun TransactionsScreen(s: UiState, onEdit: (Txn) -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp)) {
                     Text(dayLabel(day), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(money(list.sumOf { it.amount }), style = MaterialTheme.typography.labelLarge,
+                    Text(money(list.sumOf { s.mine(it) }), style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -190,8 +218,16 @@ fun TransactionsScreen(s: UiState, onEdit: (Txn) -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                             )
+                            val lentHere = s.lent[t.id] ?: 0L
+                            if (lentHere > 0) {
+                                Text(
+                                    "Total ${money(t.amount)} · prestado ${money(lentHere)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Amber,
+                                )
+                            }
                         }
-                        Text(money(t.amount), fontWeight = FontWeight.SemiBold)
+                        Text(money(s.mine(t)), fontWeight = FontWeight.SemiBold)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -228,12 +264,16 @@ fun TxnDialog(
     categories: List<Category>,
     pockets: List<Pocket>,
     methods: List<PaymentMethod>,
-    onSave: (Txn, Boolean) -> Unit,
+    loans: List<Loan>,
+    people: List<Person>,
+    onCreatePerson: (String, (Long) -> Unit) -> Unit,
+    onSave: (Txn, Boolean, List<Loan>) -> Unit,
     onDelete: (Txn) -> Unit,
     onDismiss: () -> Unit,
     onCreateCategory: (String, Long, (Long) -> Unit) -> Unit,
     onCreatePocket: (String, Long, Long, (Long) -> Unit) -> Unit,
     onCreateMethod: (String, Long, String?, (Long) -> Unit) -> Unit,
+    pocketRemaining: Map<Long, Long> = emptyMap(),
 ) {
     var creatingCategory by remember { mutableStateOf(false) }
     var creatingPocket by remember { mutableStateOf(false) }
@@ -255,103 +295,193 @@ fun TxnDialog(
     var pocketId by remember { mutableStateOf(initial?.pocketId ?: pockets.firstOrNull { it.isDefault }?.id) }
     var rememberRule by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val loanDrafts = remember { mutableStateListOf<Loan>().apply { addAll(loans) } }
 
     val amountValue = amount.toLongOrNull() ?: 0L
+    val lentTotal = loanDrafts.sumOf { it.amount }
 
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val canSave = amountValue > 0 && lentTotal <= amountValue
+    val amountFocus = remember { FocusRequester() }
+    // Al crear un gasto el valor queda listo para escribir.
+    LaunchedEffect(Unit) { if (initial == null) runCatching { amountFocus.requestFocus() } }
+
+    fun save() {
+        if (!canSave) return
+        val base = initial ?: Txn(amount = 0, merchant = "", timestamp = System.currentTimeMillis())
+        onSave(
+            base.copy(
+                amount = amountValue,
+                merchant = merchant.trim(),
+                // Al crear, el gasto queda con la fecha y hora de hoy; al editar, la que se eligió.
+                timestamp = if (initial == null) System.currentTimeMillis() else timestamp,
+                categoryId = categoryId,
+                pocketId = pocketId,
+                paymentMethodId = methodId,
+                note = note.trim(),
+            ),
+            rememberRule,
+            loanDrafts.toList(),
+        )
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Nuevo gasto" else "Editar gasto") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+        sheetState = sheetState,
+        containerColor = Color(0xFF141A35),
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.35f)) },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).imePadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Encabezado: Cancelar · título · Guardar (para guardar sin bajar).
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss) { Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(
+                    if (initial == null) "Nuevo gasto" else "Editar gasto",
+                    Modifier.weight(1f), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                )
+                TextButton(onClick = ::save, enabled = canSave) { Text("Guardar", color = if (canSave) BlueText else Color.Gray) }
+            }
+
+            // Valor: el campo protagonista, editable y con el teclado numérico.
+            Column(
+                Modifier.fillMaxWidth()
+                    .glass(RoundedCornerShape(22.dp))
+                    .border(1.dp, BlueText.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                    .padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Valor", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                BasicTextField(
                     value = amount,
                     onValueChange = { amount = digitsOnly(it) },
-                    label = { Text("Valor") },
-                    supportingText = { if (amountValue > 0) Text(money(amountValue)) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(amountFocus),
+                    textStyle = TextStyle(
+                        color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center, fontFeatureSettings = "tnum",
+                    ),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    cursorBrush = SolidColor(BlueText),
+                    visualTransformation = MoneyVisualTransformation,
                 )
-                OutlinedTextField(
-                    value = merchant,
-                    onValueChange = { merchant = it },
-                    label = { Text("Comercio") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                Text(
+                    if (amountValue == 0L) "Escribe el valor" else "Toca para editar",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            OutlinedTextField(
+                value = merchant, onValueChange = { merchant = it },
+                label = { Text("Comercio") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+            )
+
+            // La fecha solo se cambia al editar; al crear, el gasto queda con la fecha de hoy.
+            if (initial != null) {
                 OutlinedButton(onClick = {
                     val d = localDate(timestamp)
                     DatePickerDialog(context, { _, y, m, day ->
-                        val time = if (initial != null) java.time.Instant.ofEpochMilli(timestamp).atZone(zone).toLocalTime()
-                        else LocalTime.now()
+                        val time = java.time.Instant.ofEpochMilli(timestamp).atZone(zone).toLocalTime()
                         timestamp = java.time.LocalDate.of(y, m + 1, day).atTime(time).atZone(zone).toInstant().toEpochMilli()
                     }, d.year, d.monthValue - 1, d.dayOfMonth).show()
-                }) { Text("Fecha: ${dateLabel(timestamp)}") }
+                }, shape = RoundedCornerShape(16.dp)) { Text("Fecha: ${dateLabel(timestamp)}") }
+            }
 
-                Text("Categoría", style = MaterialTheme.typography.labelLarge)
-                ChipSelector(
-                    categories, categories.firstOrNull { it.id == categoryId }, { it.name }, { it.color },
-                    addLabel = "Nueva", onAdd = { creatingCategory = true },
-                ) {
-                    categoryId = if (categoryId == it.id) null else it.id
-                }
-                Text("Bolsillo", style = MaterialTheme.typography.labelLarge)
-                ChipSelector(
-                    activePockets, activePockets.firstOrNull { it.id == pocketId }, { it.name }, { it.color },
-                    addLabel = "Nuevo", onAdd = { creatingPocket = true },
-                ) {
-                    pocketId = it.id
-                }
-                Text("Medio de pago", style = MaterialTheme.typography.labelLarge)
-                ChipSelector(
-                    methods, methods.firstOrNull { it.id == methodId }, { it.name }, { it.color },
-                    addLabel = "Nuevo", onAdd = { creatingMethod = true },
-                ) {
-                    methodId = if (methodId == it.id) null else it.id
-                }
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Nota (opcional)") },
-                    modifier = Modifier.fillMaxWidth(),
+            SheetLabel("Categoría")
+            ChipSelector(
+                categories, categories.firstOrNull { it.id == categoryId }, { it.name }, { it.color },
+                addLabel = "Nueva", onAdd = { creatingCategory = true },
+            ) { categoryId = if (categoryId == it.id) null else it.id }
+
+            SheetLabel("Bolsillo")
+            ChipSelector(
+                activePockets, activePockets.firstOrNull { it.id == pocketId }, { it.name }, { it.color },
+                addLabel = "Nuevo", onAdd = { creatingPocket = true },
+            ) { pocketId = it.id }
+            val pocket = activePockets.firstOrNull { it.id == pocketId }
+            val remaining = pocket?.let { pocketRemaining[it.id] }
+            if (pocket != null && remaining != null) {
+                Text(
+                    if (remaining >= 0) "${pocket.name}: quedan ${money(remaining)} este mes"
+                    else "${pocket.name}: excedido por ${money(-remaining)} este mes",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (remaining >= 0) MaterialTheme.colorScheme.onSurfaceVariant else Red,
                 )
-                if (merchant.isNotBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
-                        Text("Recordar categoría y bolsillo para \"${merchant.trim()}\"",
-                            style = MaterialTheme.typography.bodySmall)
+            }
+
+            SheetLabel("Medio de pago")
+            ChipSelector(
+                methods, methods.firstOrNull { it.id == methodId }, { it.name }, { it.color },
+                addLabel = "Nuevo", onAdd = { creatingMethod = true },
+            ) { methodId = if (methodId == it.id) null else it.id }
+
+            Column(
+                Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) { LoansSection(amountValue, loanDrafts, people, onCreatePerson) }
+
+            OutlinedTextField(
+                value = note, onValueChange = { note = it },
+                label = { Text("Nota (opcional)") }, modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+            )
+
+            if (merchant.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Recordar categoría para \"${merchant.trim()}\"", style = MaterialTheme.typography.bodyMedium)
+                        Text("Los próximos pagos en ${merchant.trim()} tendrán esta categoría.",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Switch(rememberRule, { rememberRule = it })
                 }
-                if (initial?.rawText != null) {
-                    Text("Notificación original: ${initial.rawText}", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (initial != null) {
-                    TextButton(onClick = { confirmDelete = true }) {
-                        Text("Eliminar gasto", color = MaterialTheme.colorScheme.error)
+            }
+
+            // "Así queda": confirmación antes de guardar, con lo que realmente cuenta como tu gasto.
+            if (amountValue > 0) {
+                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text("Así queda", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            listOfNotNull(
+                                categories.firstOrNull { it.id == categoryId }?.name ?: "Sin categoría",
+                                pocket?.name,
+                                methods.firstOrNull { it.id == methodId }?.name,
+                            ).joinToString(" · "),
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(money((amountValue - lentTotal).coerceAtLeast(0)), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = amountValue > 0, onClick = {
-                val base = initial ?: Txn(amount = 0, merchant = "", timestamp = timestamp)
-                onSave(
-                    base.copy(
-                        amount = amountValue,
-                        merchant = merchant.trim(),
-                        timestamp = timestamp,
-                        categoryId = categoryId,
-                        pocketId = pocketId,
-                        paymentMethodId = methodId,
-                        note = note.trim(),
-                    ),
-                    rememberRule,
-                )
-            }) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
-    )
+
+            if (initial?.rawText != null) {
+                Text("Notificación original: ${initial.rawText}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            Button(
+                onClick = ::save, enabled = canSave,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(50),
+            ) { Text("Guardar gasto", fontWeight = FontWeight.SemiBold) }
+
+            if (initial != null) {
+                TextButton(onClick = { confirmDelete = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Eliminar gasto", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
 
     if (creatingCategory) {
         QuickCreateDialog("Nueva categoría", withBudget = false, onDismiss = { creatingCategory = false }) { name, color, _ ->
@@ -453,4 +583,39 @@ fun PaymentMethodDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+}
+
+
+@Composable
+private fun SheetLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Muestra "45900" como "$45.900" mientras se escribe, sin cambiar el valor guardado (solo dígitos). */
+private object MoneyVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val digits = text.text
+        if (digits.isEmpty()) return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
+        val out = StringBuilder("$")
+        val origToTrans = IntArray(digits.length + 1)
+        digits.forEachIndexed { i, c ->
+            origToTrans[i] = out.length
+            if (i > 0 && (digits.length - i) % 3 == 0) {
+                out.append('.')
+                origToTrans[i] = out.length
+            }
+            out.append(c)
+        }
+        origToTrans[digits.length] = out.length
+        val transToOrig = IntArray(out.length + 1)
+        var o = 0
+        for (t in 0..out.length) {
+            while (o < digits.length && origToTrans[o + 1] <= t) o++
+            transToOrig[t] = if (t >= out.length) digits.length else o
+        }
+        return TransformedText(AnnotatedString(out.toString()), object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) = origToTrans[offset.coerceIn(0, digits.length)]
+            override fun transformedToOriginal(offset: Int) = transToOrig[offset.coerceIn(0, out.length)]
+        })
+    }
 }

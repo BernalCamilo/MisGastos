@@ -14,6 +14,11 @@ data class Settings(
     val startMonth: YearMonth,
     val autoCapture: Boolean,
     val monitoredPackages: Set<String>,
+    /**
+     * true: los demás bolsillos son parte del presupuesto general y lo que se gasta en ellos se
+     * descuenta del presupuesto del mes. false: van aparte, con su propio presupuesto.
+     */
+    val pocketsFromMain: Boolean = false,
 )
 
 class Prefs(context: Context) {
@@ -31,6 +36,7 @@ class Prefs(context: Context) {
             startMonth = YearMonth.parse(sp.getString(K_START, null) ?: YearMonth.now().toString()),
             autoCapture = sp.getBoolean(K_AUTO, true),
             monitoredPackages = sp.getStringSet(K_PACKAGES, null)?.toSet() ?: PaymentParser.DEFAULT_PACKAGES,
+            pocketsFromMain = sp.getBoolean(K_POCKETS_FROM_MAIN, false),
         )
     }
 
@@ -41,6 +47,7 @@ class Prefs(context: Context) {
             .putString(K_START, s.startMonth.toString())
             .putBoolean(K_AUTO, s.autoCapture)
             .putStringSet(K_PACKAGES, s.monitoredPackages)
+            .putBoolean(K_POCKETS_FROM_MAIN, s.pocketsFromMain)
             .apply()
         _settings.value = s
     }
@@ -48,6 +55,7 @@ class Prefs(context: Context) {
     fun setInitialBalance(v: Long) = write { it.copy(initialBalance = v) }
     fun setStartMonth(m: YearMonth) = write { it.copy(startMonth = m) }
     fun setAutoCapture(v: Boolean) = write { it.copy(autoCapture = v) }
+    fun setPocketsFromMain(v: Boolean) = write { it.copy(pocketsFromMain = v) }
     fun addPackage(p: String) = write { it.copy(monitoredPackages = it.monitoredPackages + p) }
     fun removePackage(p: String) = write { it.copy(monitoredPackages = it.monitoredPackages - p) }
 
@@ -56,5 +64,6 @@ class Prefs(context: Context) {
         const val K_START = "start_month"
         const val K_AUTO = "auto_capture"
         const val K_PACKAGES = "monitored_packages"
+        const val K_POCKETS_FROM_MAIN = "pockets_from_main"
     }
 }

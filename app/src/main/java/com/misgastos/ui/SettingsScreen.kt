@@ -66,7 +66,7 @@ fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
     val pocketNames = s.pockets.associate { it.id to it.name }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 48.dp),
+        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 120.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // ---- Captura automática ----
@@ -82,6 +82,26 @@ fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
                 }) { Text("Excluir de optimización de batería") }
                 Text(
                     "Recomendado en Xiaomi, Huawei, Oppo, etc., para que el sistema no detenga la captura. No aumenta el consumo de batería.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // ---- Bolsillos y presupuesto ----
+        item {
+            Panel(title = "Bolsillos") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Los bolsillos descuentan del presupuesto del mes", Modifier.weight(1f))
+                    Switch(settings.pocketsFromMain, { vm.prefs.setPocketsFromMain(it) })
+                }
+                Text(
+                    if (settings.pocketsFromMain)
+                        "Activado: todo lo que gastes, también en Almuerzos u otros bolsillos, se descuenta del " +
+                            "presupuesto del mes. Cada bolsillo sigue mostrando su propio límite."
+                    else
+                        "Desactivado: los demás bolsillos van aparte, con su propio presupuesto. Lo que gastes en " +
+                            "ellos no se descuenta del presupuesto del mes y lo que les sobra se pierde.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -191,7 +211,7 @@ fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
             Panel(title = "Reglas por comercio") {
                 if (rules.isEmpty()) {
                     Text(
-                        "Al editar un gasto marca \"Recordar…\" para que los próximos pagos en ese comercio se clasifiquen solos.",
+                        "Al guardar un gasto activa \"Recordar categoría\" para que los próximos pagos en ese comercio tengan esa categoría.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -201,7 +221,7 @@ fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
                         Column(Modifier.weight(1f)) {
                             Text(r.pattern, fontWeight = FontWeight.Medium)
                             Text(
-                                listOfNotNull(r.categoryId?.let { catNames[it] }, r.pocketId?.let { pocketNames[it] })
+                                listOfNotNull(r.categoryId?.let { catNames[it] })
                                     .joinToString(" · ").ifEmpty { "Sin asignación" },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

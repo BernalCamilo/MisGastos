@@ -17,16 +17,68 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
 
     // ---------- Movimientos ----------
 
-    suspend fun saveTxn(t: Txn, rememberForMerchant: Boolean) {
-        if (t.id == 0L) dao.insertTxn(t) else dao.updateTxn(t)
+    /**
+     * Guarda el gasto. Si [loans] no es null, reemplaza los préstamos del gasto por esa lista
+     * (los que tienen id se actualizan, los nuevos se crean y los que ya no están se borran).
+     */
+    suspend fun saveTxn(t: Txn, rememberForMerchant: Boolean, loans: List<Loan>? = null) {
+        val txnId = if (t.id == 0L) dao.insertTxn(t) else { dao.updateTxn(t); t.id }
+        if (loans != null) {
+            val keep = loans.filter { it.id != 0L }.map { it.id }.toSet()
+            dao.loansForTxn(txnId).filter { it.id !in keep }.forEach { dao.deleteLoan(it.id) }
+            loans.forEach { l ->
+                val fixed = l.copy(txnId = txnId, person = l.person.trim())
+                if (l.id == 0L) dao.insertLoan(fixed) else dao.updateLoan(fixed)
+            }
+        }
         if (rememberForMerchant && t.merchant.isNotBlank()) {
             val pattern = t.merchant.trim()
             val existing = dao.ruleByPattern(pattern)
-            dao.upsertRule(MerchantRule(id = existing?.id ?: 0, pattern = pattern, categoryId = t.categoryId, pocketId = t.pocketId))
+            // La regla solo recuerda la categoría del comercio.
+            dao.upsertRule(MerchantRule(id = existing?.id ?: 0, pattern = pattern, categoryId = t.categoryId, pocketId = null))
         }
     }
 
-    suspend fun deleteTxn(t: Txn) = dao.deleteTxn(t)
+    suspend fun deleteTxn(t: Txn) {
+        dao.deleteLoansForTxn(t.id)
+        dao.deleteTxn(t)
+    }
+
+    // ---------- Personas ----------
+
+    /** Persona con el mismo nombre (ignorando mayúsculas y tildes), si existe. */
+    suspend fun findPerson(name: String): Person? = dao.peopleOnce().firstOrNull { personKey(it.name) == personKey(name) }
+
+    /** Crea la persona, o devuelve la que ya existe con ese nombre. */
+    suspend fun createPerson(name: String): Long = findPerson(name)?.id ?: dao.insertPerson(Person(name = name.trim()))
+
+    /**
+     * Cambia el nombre. Si ya existe otra persona con ese nombre, las dos se unen: los préstamos
+     * pasan a la existente y esta se borra. Devuelve el id con el que queda.
+     */
+    suspend fun renamePerson(p: Person, newName: String): Long {
+        val other = findPerson(newName)
+        return if (other != null && other.id != p.id) {
+            dao.moveLoans(p.id, other.id, other.name)
+            dao.deletePerson(p.id)
+            other.id
+        } else {
+            dao.updatePerson(p.copy(name = newName.trim()))
+            dao.renameLoans(p.id, newName.trim())
+            p.id
+        }
+    }
+
+    /** Solo se borran personas sin préstamos. Devuelve false si tiene préstamos. */
+    suspend fun deletePerson(p: Person): Boolean {
+        if (dao.loanCount(p.id) > 0) return false
+        dao.deletePerson(p.id)
+        return true
+    }
+
+    /** Marca préstamos como pagados ([paid] = true) o los devuelve a pendientes. */
+    suspend fun setLoansPaid(ids: List<Long>, paid: Boolean) =
+        dao.setLoansPaid(ids, if (paid) System.currentTimeMillis() else null)
 
     // ---------- Bolsillos ----------
 
@@ -161,7 +213,7 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
                             merchant = parsed.merchant,
                             timestamp = postTime,
                             categoryId = rule?.categoryId,
-                            pocketId = rule?.pocketId,
+                            pocketId = null, // las reglas solo ponen la categoría
                             paymentMethodId = resolveMethod(pkg, parsed),
                             source = Txn.SOURCE_AUTO,
                             sourcePackage = pkg,
@@ -211,3 +263,7 @@ data class NotificationIdentity(
     fun toSeen(txnId: Long?, now: Long) =
         SeenNotification(key = key, txnId = txnId, timestamp = now, packageName = packageName, notifId = notifId, tag = tag)
 }
+
+/** Nombre sin tildes, mayúsculas ni espacios extra, para detectar duplicados ("julian" = "Julián"). */
+fun personKey(name: String): String = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
+    .replace(Regex("""\p{M}+"""), "").replace(Regex("""\s+"""), " ").lowercase()
