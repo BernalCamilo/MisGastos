@@ -147,14 +147,34 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
      * (ej. "RappiCard"; se crea si no existe) o, si no lo trae, por la app que notificó (ej. Nequi).
      */
     private suspend fun resolveMethod(pkg: String, parsed: ParsedPayment): Long? {
-        parsed.cardName?.let { name ->
-            dao.methodByName(name)?.let { return it.id }
-            return dao.insertMethod(PaymentMethod(name = name, color = 0xFF5A9BD5))
-        }
-        if (pkg in WALLET_OR_SMS) return null
-        val appName = PaymentParser.KNOWN_APPS[pkg] ?: return null
-        dao.methodByName(appName)?.let { return it.id }
-        return dao.insertMethod(PaymentMethod(name = appName, color = 0xFFB98CE0))
+        // 1. Nombre de la tarjeta ("con Rappi"), 2. banco que avisa ("Banco de Occidente informa"),
+        // 3. la app que notificó (Nu, Rappi…). Wallets y SMS sin tarjeta ni banco: sin medio de pago.
+        val name = parsed.cardName
+            ?: parsed.issuer
+            ?: PaymentParser.KNOWN_APPS[pkg]?.takeIf { pkg !in WALLET_OR_SMS }
+            ?: return null
+        return findOrCreateMethod(name)
+    }
+
+    /**
+     * Usa un medio de pago existente con el mismo nombre aunque esté escrito distinto
+     * ("Banco de Occidente" = "Banco occidente", "rappi" = "Rappi"); si no hay, lo crea.
+     */
+    private suspend fun findOrCreateMethod(name: String): Long {
+        val k = methodKey(name)
+        dao.paymentMethodsOnce().firstOrNull { methodKey(it.name) == k }?.let { return it.id }
+        return dao.insertMethod(PaymentMethod(name = name.trim(), color = 0xFF5A9BD5))
+    }
+
+    /**
+     * ¿Ya se registró esta notificación? Por su identificación, o (para SMS guardados antes de la
+     * 2.2, sin el texto en la identificación) por la identificación vieja con exactamente el mismo texto.
+     */
+    private suspend fun isRepeat(id: NotificationIdentity, title: String?, text: String?): Boolean {
+        if (dao.seenNotification(id.key) != null) return true
+        val legacy = id.legacyKey?.let { dao.seenNotification(it) } ?: return false
+        val txn = legacy.txnId?.let { dao.txnById(it) } ?: return false
+        return txn.rawText == listOfNotNull(title, text).joinToString(" | ")
     }
 
     // ---------- Notificaciones ----------
@@ -173,6 +193,25 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
     suspend fun handleNotification(id: NotificationIdentity, title: String?, text: String?, postTime: Long) =
         notificationLock.withLock { handleLocked(id, title, text, postTime) }
 
+    /**
+     * "Monitorear esta app y registrar" desde el registro: agrega la app y registra las compras suyas
+     * que ya habían llegado y se ignoraron por no estar monitoreada. Pasan por las mismas
+     * verificaciones que una notificación nueva, así que no se duplican.
+     */
+    suspend fun monitorAndCapture(pkg: String) {
+        prefs.addPackage(pkg)
+        notificationLock.withLock {
+            for (l in dao.logFor(pkg, NOT_MONITORED).sortedBy { it.timestamp }) {
+                val id = NotificationIdentity(
+                    key = "$pkg#log#${l.timestamp}#${"${l.title}|${l.text}".hashCode()}",
+                    packageName = pkg, notifId = 0, tag = "log",
+                )
+                dao.deleteLog(l.id)
+                handleLocked(id, l.title, l.text, l.timestamp)
+            }
+        }
+    }
+
     private suspend fun handleLocked(id: NotificationIdentity, title: String?, text: String?, postTime: Long) {
         val pkg = id.packageName
         val settings = prefs.settings.value
@@ -183,11 +222,11 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
         val result: String = when {
             // Identificación ya guardada: es la misma compra que la app volvió a publicar. Se ignora,
             // pero queda en el registro para poder revisar qué pasó.
-            monitored && parsed != null && dao.seenNotification(id.key) != null -> "Repetida (ya registrada), se ignoró"
+            monitored && parsed != null && isRepeat(id, title, text) -> "Repetida (ya registrada), se ignoró"
             !monitored -> {
                 // Solo se registra si parece un pago, para poder activar la app desde Ajustes.
                 if (parsed == null) return
-                "App no monitoreada"
+                NOT_MONITORED
             }
             !settings.autoCapture -> "Captura automática desactivada"
             parsed == null && PaymentParser.isRejected(title, text) -> "Compra rechazada o fallida, no se registró"
@@ -254,11 +293,18 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
 }
 
 /** Campos que identifican una notificación en Android. */
+private const val NOT_MONITORED = "App no monitoreada"
+
 data class NotificationIdentity(
     val key: String,
     val packageName: String,
     val notifId: Int,
     val tag: String?,
+    /**
+     * Identificación de Android sin el texto, como se guardaba antes de la versión 2.2. Sirve para
+     * reconocer un SMS ya registrado con la identificación vieja (solo si el texto es el mismo).
+     */
+    val legacyKey: String? = null,
 ) {
     fun toSeen(txnId: Long?, now: Long) =
         SeenNotification(key = key, txnId = txnId, timestamp = now, packageName = packageName, notifId = notifId, tag = tag)
@@ -267,3 +313,7 @@ data class NotificationIdentity(
 /** Nombre sin tildes, mayúsculas ni espacios extra, para detectar duplicados ("julian" = "Julián"). */
 fun personKey(name: String): String = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
     .replace(Regex("""\p{M}+"""), "").replace(Regex("""\s+"""), " ").lowercase()
+
+/** Nombre de medio de pago comparable: sin tildes, mayúsculas, espacios ni "de"/"del". */
+fun methodKey(name: String): String =
+    personKey(name).split(" ").filter { it !in setOf("de", "del", "la", "el") }.joinToString("")

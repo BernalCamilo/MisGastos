@@ -7,6 +7,8 @@ data class ParsedPayment(
     val merchant: String,
     /** Nombre de la tarjeta o medio de pago que menciona la notificación (ej. "RappiCard"). */
     val cardName: String? = null,
+    /** Banco que envía el aviso, si lo dice (ej. "Banco de Occidente informa…"). */
+    val issuer: String? = null,
 )
 
 /**
@@ -17,6 +19,8 @@ data class ParsedPayment(
  *  - Banco: "Compraste $45.900 en EXITO UNICENTRO con tu tarjeta *1234"
  *  - SMS/Banco: "Compra por $45.900,00 en EXITO UNICENTRO 14:22. 03/11/2026 T.Cred *1234"
  *  - "Pagaste $12.000 a RAPPI"
+ *  - SMS Occidente: "Banco de Occidente informa que realizaste Compra en DFRITOS por $33400 el 09/11/2026 a las 21:47…"
+ *  - App de Rappi: "RappiCard | Compra exitosa / Tu compra en Novaventa por $ 1.500 fue exitosa."
  */
 object PaymentParser {
     const val GOOGLE_WALLET = "com.google.android.apps.walletnfcrel"
@@ -30,6 +34,7 @@ object PaymentParser {
         "com.todo1.mobile",      // Bancolombia
         "com.nequi.MobileApp",   // Nequi
         "com.nu.production",     // Nu
+        "com.grability.rappi",   // Rappi (RappiCard)
     )
 
     val KNOWN_APPS = mapOf(
@@ -38,6 +43,7 @@ object PaymentParser {
         "com.todo1.mobile" to "Bancolombia",
         "com.nequi.MobileApp" to "Nequi",
         "com.nu.production" to "Nu",
+        "com.grability.rappi" to "Rappi",
         "com.google.android.apps.messaging" to "Mensajes (SMS)",
         "com.samsung.android.messaging" to "Mensajes Samsung (SMS)",
     )
@@ -61,12 +67,33 @@ object PaymentParser {
         RegexOption.IGNORE_CASE,
     )
 
+    /** Publicidad con valores en dinero ("Compra hoy y gana $50.000"): no es un gasto. */
+    private val promoKw = Regex(
+        """aprovecha|descuento|promoci|oferta|\bgana\b|ganar|cashback|cup[oó]n|sorteo|participa|beneficio""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "Compra en DFRITOS por $33400", "Tu compra en Novaventa por $ 1.500": el comercio va antes del valor. */
+    private val buyAtForRegex = Regex(
+        """\b(?:compra(?:ste)?|pag(?:aste|o)|cargo)\s+(?:realizada\s+|aprobada\s+)?(?:en|a)\s+(.+?)\s+por\s+(?:\$|COP)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "Banco de Occidente informa…", "Bancolombia le informa…": el banco que envía el aviso. */
+    private val issuerRegex = Regex(
+        """\b(Banco\s+(?:de\s+|del\s+)?[A-Za-zÁÉÍÓÚáéíóúÑñ]+(?:\s+[A-Za-zÁÉÍÓÚáéíóúÑñ]+)?|Bancolombia|Davivienda|BBVA|""" +
+            """Scotiabank Colpatria|Colpatria|AV Villas|Ita[uú]|Falabella|Lulo Bank)\s+(?:le\s+|te\s+)?inform""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun issuer(full: String): String? = issuerRegex.find(full)?.groupValues?.get(1)?.trim()
+
     /** La notificación habla de una compra que no se completó (no debe registrarse). */
     fun isRejected(title: String?, text: String?): Boolean =
         rejectedKw.containsMatchIn(listOfNotNull(title, text).joinToString(" "))
 
     private val merchantRegex = Regex(
-        """(?:^|\s)(?:en|a|at)\s+(.+?)(?=\s+(?:con|el|desde|por|a las|with|on|tarjeta|T\.?\s?Cred|T\.?\s?Deb)\b|\s+\d{1,2}:\d{2}|\s+\d{1,2}/\d{1,2}|[.;,](?:\s|$)|$)""",
+        """(?:^|\s)(?:en|a|at)\s+(?!las?\s|los\s|tus?\s|sus?\s)(.+?)(?=\s+(?:con|el|desde|por|a las|with|on|tarjeta|T\.?\s?Cred|T\.?\s?Deb)\b|\s+\d{1,2}:\d{2}|\s+\d{1,2}/\d{1,2}|[.;,](?:\s|$)|$)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -108,11 +135,14 @@ object PaymentParser {
         }
 
         if (!purchaseKw.containsMatchIn(full)) return null
-        val merchant = merchantFrom(full.substring(match.range.last + 1))
+        if (promoKw.containsMatchIn(full)) return null
+        // Primero "compra en X por $" (Occidente, Rappi, Nu); luego el comercio después del valor.
+        val merchant = buyAtForRegex.find(full)?.groupValues?.get(1)?.trim()?.takeIf { it.length >= 2 }
+            ?: merchantFrom(full.substring(match.range.last + 1))
             ?: merchantFrom(full)
             ?: title?.trim()?.takeIf { it.isNotEmpty() && !containsAmount(it) && !purchaseKw.containsMatchIn(it) }
             ?: UNKNOWN_MERCHANT
-        return ParsedPayment(amount, clean(merchant), cardName(full))
+        return ParsedPayment(amount, clean(merchant), cardName(full), issuer(full))
     }
 
     private fun merchantFrom(s: String): String? =

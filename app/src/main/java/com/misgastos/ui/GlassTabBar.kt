@@ -7,14 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -25,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,9 +30,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Barra de pestañas flotante de vidrio (cápsula) con el botón + separado a la derecha.
- * El vidrio aquí es más opaco que en las tarjetas: el contenido pasa por debajo al hacer scroll y
- * los íconos deben seguir leyéndose.
+ * Barra de pestañas flotante de vidrio (cápsula) que solo navega, y el botón + como botón flotante
+ * aparte, encima de la barra y alineado a la derecha: la acción principal no le quita espacio a las
+ * pestañas. El vidrio de la barra es más opaco que en las tarjetas porque el contenido pasa por
+ * debajo al hacer scroll y los íconos deben seguir leyéndose.
  */
 @Composable
 fun GlassTabBar(
@@ -44,12 +43,24 @@ fun GlassTabBar(
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalAlignment = Alignment.End,
     ) {
+        if (showAdd) {
+            Box(
+                Modifier.padding(end = 6.dp, bottom = 12.dp).size(58.dp)
+                    .shadow(14.dp, RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(20.dp)).background(Blue)
+                    .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
+                    .clickable(role = Role.Button, onClick = onAdd),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Add, "Agregar gasto", Modifier.size(28.dp), tint = Color.White)
+            }
+        }
         Row(
-            Modifier.weight(1f).height(62.dp)
+            Modifier.fillMaxWidth().height(62.dp)
                 .clip(RoundedCornerShape(50)).background(Night.copy(alpha = 0.93f))
                 .glass(RoundedCornerShape(50), tint = 0.10f, edge = 0.35f)
                 .padding(horizontal = 6.dp),
@@ -74,17 +85,6 @@ fun GlassTabBar(
                         color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-        }
-        if (showAdd) {
-            Spacer(Modifier.width(10.dp))
-            Box(
-                Modifier.size(62.dp).clip(CircleShape).background(Blue.copy(alpha = 0.85f))
-                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                    .clickable(role = Role.Button, onClick = onAdd),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Add, "Agregar gasto", Modifier.size(28.dp), tint = Color.White)
             }
         }
     }

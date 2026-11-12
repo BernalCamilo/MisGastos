@@ -29,7 +29,7 @@ fun DashboardScreen(s: UiState, capture: CaptureUi, onRepairCapture: () -> Unit)
     val prev = s.previous
     val mainName = cur.main?.pocket?.name ?: "principal"
     LazyColumn(
-        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 120.dp),
+        contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 190.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { CaptureBanner(capture, onRepairCapture) }

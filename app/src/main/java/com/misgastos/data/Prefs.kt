@@ -31,6 +31,19 @@ class Prefs(context: Context) {
         if (!sp.contains(K_START)) {
             sp.edit().putString(K_START, YearMonth.now().toString()).apply()
         }
+        // Versión 2.2: la app de Rappi pasa a monitorearse por defecto (avisa compras con RappiCard
+        // cuando Google Wallet no lo hace). Se agrega una sola vez a la lista que ya tenía el usuario.
+        val saved = sp.getStringSet(K_PACKAGES, null)
+        if (saved != null && !sp.getBoolean(K_ADDED_RAPPI, false)) {
+            sp.edit().putStringSet(K_PACKAGES, saved + "com.grability.rappi").putBoolean(K_ADDED_RAPPI, true).apply()
+        }
+        // Versión 2.4: si la lista guardada perdió alguna de las apps por defecto (Nu, Nequi, bancos…),
+        // se vuelven a agregar una sola vez. Luego el usuario puede quitarlas si quiere.
+        val saved2 = sp.getStringSet(K_PACKAGES, null)
+        if (saved2 != null && !sp.getBoolean(K_ADDED_DEFAULTS, false)) {
+            sp.edit().putStringSet(K_PACKAGES, saved2 + PaymentParser.DEFAULT_PACKAGES)
+                .putBoolean(K_ADDED_DEFAULTS, true).apply()
+        }
         return Settings(
             initialBalance = sp.getLong(K_INITIAL, 0L),
             startMonth = YearMonth.parse(sp.getString(K_START, null) ?: YearMonth.now().toString()),
@@ -65,5 +78,7 @@ class Prefs(context: Context) {
         const val K_AUTO = "auto_capture"
         const val K_PACKAGES = "monitored_packages"
         const val K_POCKETS_FROM_MAIN = "pockets_from_main"
+        const val K_ADDED_RAPPI = "added_rappi_v22"
+        const val K_ADDED_DEFAULTS = "added_defaults_v24"
     }
 }

@@ -262,7 +262,7 @@ fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
                 Text("→ ${l.result}", style = MaterialTheme.typography.bodySmall,
                     color = if (l.result.startsWith("Registrado")) Green else MaterialTheme.colorScheme.onSurfaceVariant)
                 if (l.packageName !in settings.monitoredPackages) {
-                    TextButton(onClick = { vm.prefs.addPackage(l.packageName) }) { Text("Monitorear esta app") }
+                    TextButton(onClick = { vm.monitorAndCapture(l.packageName) }) { Text("Monitorear esta app y registrar") }
                 }
             }
         }

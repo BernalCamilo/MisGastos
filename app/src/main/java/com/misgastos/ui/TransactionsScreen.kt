@@ -114,7 +114,7 @@ fun TransactionsScreen(s: UiState, onEdit: (Txn) -> Unit) {
     }
     val byDay = filtered.groupBy { localDate(it.timestamp) }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 120.dp)) {
+    LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 190.dp)) {
         item {
             OutlinedTextField(
                 value = query,

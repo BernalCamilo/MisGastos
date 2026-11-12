@@ -73,6 +73,12 @@ interface AppDao {
     @Query("SELECT * FROM payment_methods ORDER BY name COLLATE NOCASE")
     fun paymentMethods(): Flow<List<PaymentMethod>>
 
+    @Query("SELECT * FROM payment_methods")
+    suspend fun paymentMethodsOnce(): List<PaymentMethod>
+
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun txnById(id: Long): Txn?
+
     @Query("SELECT * FROM payment_methods WHERE last4 = :last4 LIMIT 1")
     suspend fun methodByLast4(last4: String): PaymentMethod?
 
@@ -201,4 +207,10 @@ interface AppDao {
 
     @Query("DELETE FROM notification_log")
     suspend fun clearLog()
+
+    @Query("SELECT * FROM notification_log WHERE packageName = :pkg AND result = :result")
+    suspend fun logFor(pkg: String, result: String): List<NotificationLog>
+
+    @Query("DELETE FROM notification_log WHERE id = :id")
+    suspend fun deleteLog(id: Long)
 }

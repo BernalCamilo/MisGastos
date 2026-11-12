@@ -7,7 +7,8 @@ bolsillos y categorías.
 ## Funciones
 
 - **Diseño de vidrio** (inspirado en "Liquid Glass"): fondo azul noche con manchas de color,
-  tarjetas translúcidas, barra de pestañas flotante y cifras tabulares.
+  tarjetas translúcidas, barra de pestañas flotante solo para navegar, botón "+" flotante
+  aparte (encima de la barra, a la derecha) y cifras tabulares.
 - **Resumen del mes**: arriba, lo disponible del mes y cuánto puedes gastar por día; luego
   bolsillos, lo que te deben, dona por categoría, dinero acumulado y mes anterior.
   Se puede navegar a cualquier mes.
@@ -27,14 +28,22 @@ bolsillos y categorías.
   (ej. "COP4,300.00 con Rappi" → Rappi). Si no trae nombre ("tarjeta terminada en 1178"),
   se usa la app que notificó (ej. Nu).
 - **Captura automática** con `NotificationListenerService`:
+  - Fuentes: Google/Samsung Wallet, Nu, Nequi, Bancolombia, la app de Rappi (RappiCard) y
+    SMS de bancos (ej. "Banco de Occidente informa que realizaste Compra en …"). Se ignoran
+    las promociones ("aprovecha", "descuento", "de regalo"…).
   - Cada notificación se identifica por app + id + tag (Google Wallet usa un tag fijo por
-    compra), así que una compra republicada nunca se registra dos veces.
+    compra), así que una compra republicada nunca se registra dos veces. En SMS la
+    identidad incluye el texto, porque la app de mensajes reutiliza la misma notificación
+    para toda la conversación.
+  - Si dos apps avisan de la misma compra (ej. Wallet y el banco), se guarda una sola.
   - Las compras rechazadas, declinadas o fallidas no se registran.
   - Si el servicio estuvo detenido, al reconectarse recupera las compras de la barra.
   - Reconexión automática: si Android deja el servicio desconectado (tras actualizar, una
     detención forzada o el limpiador de Xiaomi), la app lo detecta al abrirse y lo reconecta.
     El estado se ve en Ajustes y hay un aviso en el Resumen si no se pudo.
-  - Registro de notificaciones en Ajustes para revisar qué se capturó.
+  - Registro de notificaciones en Ajustes para revisar qué se capturó. Si una compra llegó
+    de una app no monitoreada, "Monitorear esta app y registrar" activa la app y registra
+    esas compras sin duplicarlas.
 - **Widgets** para la pantalla de inicio (Jetpack Glance), con el mismo estilo de vidrio y
   vista previa real:
   - *Gasto por categoría*: dona con el porcentaje de cada categoría.

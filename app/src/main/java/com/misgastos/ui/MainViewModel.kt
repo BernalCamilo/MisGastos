@@ -203,6 +203,7 @@ class MainViewModel(app: GastosApp) : ViewModel() {
     fun deleteCategory(c: Category) = io { repo.deleteCategory(c) }
     fun deleteRule(r: MerchantRule) = io { repo.deleteRule(r) }
     fun clearLog() = io { repo.clearLog() }
+    fun monitorAndCapture(pkg: String) = io { repo.monitorAndCapture(pkg) }
 
     companion object {
         fun factory(app: GastosApp): ViewModelProvider.Factory = viewModelFactory {

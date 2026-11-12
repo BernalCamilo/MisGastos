@@ -63,7 +63,15 @@ class PaymentNotificationListener : NotificationListenerService() {
             if (recent.size > 100) recent.remove(recent.first())
         }
 
-        val id = NotificationIdentity(key = sbn.key, packageName = sbn.packageName, notifId = sbn.id, tag = sbn.tag)
+        // Las apps de mensajes (SMS) reutilizan la misma notificación para toda la conversación:
+        // cada mensaje nuevo la actualiza con el mismo id y tag. Por eso la identidad incluye el
+        // texto, salvo en las wallets, que ponen un tag único por compra y pueden republicarla.
+        val isWallet = sbn.packageName == PaymentParser.GOOGLE_WALLET || sbn.packageName == PaymentParser.SAMSUNG_WALLET
+        val key = if (isWallet) sbn.key else "${sbn.key}#${"$title|$text".hashCode()}"
+        val id = NotificationIdentity(
+            key = key, packageName = sbn.packageName, notifId = sbn.id, tag = sbn.tag,
+            legacyKey = if (isWallet) null else sbn.key,
+        )
         val repo = (application as GastosApp).repository
         val time = sbn.postTime
         scope.launch { repo.handleNotification(id, title, text, time) }
