@@ -151,7 +151,7 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
         // 3. la app que notificó (Nu, Rappi…). Wallets y SMS sin tarjeta ni banco: sin medio de pago.
         val name = parsed.cardName
             ?: parsed.issuer
-            ?: PaymentParser.KNOWN_APPS[pkg]?.takeIf { pkg !in WALLET_OR_SMS }
+            ?: PaymentParser.KNOWN_APPS[pkg]?.takeIf { pkg !in WALLET_OR_SMS && pkg !in PaymentParser.EMAIL_APPS }
             ?: return null
         return findOrCreateMethod(name)
     }
@@ -192,6 +192,40 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
      */
     suspend fun handleNotification(id: NotificationIdentity, title: String?, text: String?, postTime: Long) =
         notificationLock.withLock { handleLocked(id, title, text, postTime) }
+
+    /**
+     * Android 15 oculta a las apps que leen notificaciones las que cree que traen un código de
+     * seguridad (ej. un correo con "No. de autorización 123456"): solo llega "Datos confidenciales
+     * ocultos". Se deja en el registro para que se vea qué pasó.
+     */
+    suspend fun logHidden(key: String, pkg: String, title: String?, postTime: Long) = notificationLock.withLock {
+        if (pkg !in prefs.settings.value.monitoredPackages) return@withLock
+        val seenKey = "hidden|$key|$postTime"
+        if (dao.seenNotification(seenKey) != null) return@withLock
+        dao.insertSeen(SeenNotification(key = seenKey, txnId = null, timestamp = System.currentTimeMillis(),
+            packageName = pkg, notifId = 0, tag = null))
+        dao.insertLog(NotificationLog(packageName = pkg, title = title, text = null, timestamp = postTime,
+            result = "Android ocultó el contenido (cree que trae un código de seguridad); no se pudo leer"))
+        dao.trimLog()
+    }
+
+    /**
+     * Versión 2.5: corrige el comercio y el medio de pago de los gastos que ya habían entrado por
+     * correo con la lectura vieja (ej. "este correo" en vez de DiDi). Solo toca gastos automáticos de
+     * apps de correo que la lectura nueva sí reconoce; el resto queda igual.
+     */
+    suspend fun repairEmailTxns() = notificationLock.withLock {
+        for (t in dao.txnsSince(0)) {
+            val pkg = t.sourcePackage ?: continue
+            if (t.source != Txn.SOURCE_AUTO || pkg !in PaymentParser.EMAIL_APPS) continue
+            val raw = t.rawText ?: continue
+            val title = raw.substringBefore(" | ", "").ifEmpty { null }
+            val text = if (raw.contains(" | ")) raw.substringAfter(" | ") else raw
+            val parsed = PaymentParser.parse(pkg, title, text) ?: continue
+            val fixed = t.copy(merchant = parsed.merchant, paymentMethodId = resolveMethod(pkg, parsed))
+            if (fixed != t) dao.updateTxn(fixed)
+        }
+    }
 
     /**
      * "Monitorear esta app y registrar" desde el registro: agrega la app y registra las compras suyas

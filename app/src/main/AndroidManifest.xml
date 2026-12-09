@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!--
+      Android 15 oculta a las apps que leen notificaciones las que cree que traen un código
+      (ej. "No. de autorización 123456"). Android no lo concede a apps normales; el dueño del
+      teléfono puede activarlo por ADB (appops RECEIVE_SENSITIVE_NOTIFICATIONS). Declararlo aquí
+      es necesario para que ese ajuste tenga efecto.
+    -->
+    <uses-permission android:name="android.permission.RECEIVE_SENSITIVE_NOTIFICATIONS" />
+
     <application
         android:name=".GastosApp"
         android:allowBackup="true"

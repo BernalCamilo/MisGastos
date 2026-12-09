@@ -52,6 +52,16 @@ class PaymentNotificationListener : NotificationListenerService() {
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()
 
+        // Android 15 oculta el texto de las notificaciones que cree que traen un código de seguridad.
+        if (text != null && HIDDEN.containsMatchIn(text)) {
+            val repo = (application as GastosApp).repository
+            val pkg = sbn.packageName
+            val time = sbn.postTime
+            val key = sbn.key
+            if (synchronized(recent) { recent.add("hidden|$key|$time") }) scope.launch { repo.logHidden(key, pkg, title, time) }
+            return
+        }
+
         // Filtro inmediato: si no hay un valor en dinero, se descarta sin más trabajo.
         if (!PaymentParser.containsAmount("$title $text")) return
 
@@ -75,6 +85,11 @@ class PaymentNotificationListener : NotificationListenerService() {
         val repo = (application as GastosApp).repository
         val time = sbn.postTime
         scope.launch { repo.handleNotification(id, title, text, time) }
+    }
+
+    private companion object {
+        val HIDDEN = Regex("""^\s*(datos confidenciales ocultos|contenido confidencial oculto|sensitive (notification )?content hidden)""",
+            RegexOption.IGNORE_CASE)
     }
 
     override fun onDestroy() {

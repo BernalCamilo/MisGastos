@@ -2,13 +2,18 @@
 
 package com.misgastos.ui
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.BottomSheetDefaults
 import android.app.DatePickerDialog
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -160,13 +165,20 @@ fun TransactionsScreen(s: UiState, onEdit: (Txn) -> Unit) {
             Panel {
                 if (anyFilter) {
                     LabelValue("Resultados", "${filtered.size} de ${cur.txns.size}")
-                    LabelValue("Total filtrado", money(filtered.sumOf { s.mine(it) }))
+                    val mineF = filtered.sumOf { s.mine(it) }
+                    val lentF = filtered.sumOf { s.lent[it.id] ?: 0L }
+                    LabelValue("Filtrado", money(mineF))
+                    LabelValue("Prestado", money(lentF))
+                    LabelValue("Total", money(mineF + lentF))
                 } else {
+                    val lentM = cur.txns.sumOf { s.lent[it.id] ?: 0L }
                     LabelValue("Movimientos", cur.txns.size.toString())
                     LabelValue("Total gastado (todos los bolsillos)", money(cur.totalSpent))
                     cur.pockets.forEach { row ->
                         if (row.spent > 0) LabelValue("· ${row.pocket.name}", money(row.spent))
                     }
+                    LabelValue("Prestado", money(lentM))
+                    LabelValue("Total con lo prestado", money(cur.totalSpent + lentM))
                 }
                 if (cur.txns.isNotEmpty()) {
                     Text(
@@ -300,7 +312,31 @@ fun TxnDialog(
     val amountValue = amount.toLongOrNull() ?: 0L
     val lentTotal = loanDrafts.sumOf { it.amount }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // Lo que tiene el formulario ahora; si difiere de como se abrió, hay cambios sin guardar.
+    val form = listOf(amount, merchant, note, timestamp, categoryId, pocketId, methodId, rememberRule, loanDrafts.toList())
+    val openedWith = remember { form }
+    val dirty = form != openedWith
+    var confirmDiscard by remember { mutableStateOf(false) }
+
+    // Cierre de la hoja (diseño tipo iOS): se puede bajar; al soltar se cierra si bajó más del 25 %
+    // de su altura o si se deslizó rápido hacia abajo. Si no, vuelve a subir. Si hay cambios sin
+    // guardar no se cierra: vuelve a subir y pregunta "¿Descartar cambios?".
+    val gate = remember { CloseGate() }
+    gate.dirty = dirty
+    gate.onBlocked = { confirmDiscard = true }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || gate.allowClose() },
+    )
+    gate.state = sheetState
+    LaunchedEffect(sheetState) {
+        snapshotFlow { sheetState.currentValue to runCatching { sheetState.requireOffset() }.getOrNull() }
+            .collect { (v, o) ->
+                if (o == null) return@collect
+                gate.track(o)
+                if (v == SheetValue.Expanded) gate.top = minOf(gate.top, o)
+            }
+    }
     val canSave = amountValue > 0 && lentTotal <= amountValue
     val amountFocus = remember { FocusRequester() }
     // Al crear un gasto el valor queda listo para escribir.
@@ -332,6 +368,8 @@ fun TxnDialog(
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.35f)) },
     ) {
+        val view = LocalView.current
+        SideEffect { gate.view = view }
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -502,6 +540,16 @@ fun TxnDialog(
         }
     }
 
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("¿Descartar cambios?") },
+            text = { Text("Hiciste cambios en este gasto que no se han guardado.") },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; onDismiss() }) { Text("Descartar", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Seguir editando") } },
+        )
+    }
+
     if (confirmDelete && initial != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -617,5 +665,68 @@ private object MoneyVisualTransformation : VisualTransformation {
             override fun originalToTransformed(offset: Int) = origToTrans[offset.coerceIn(0, digits.length)]
             override fun transformedToOriginal(offset: Int) = transToOrig[offset.coerceIn(0, out.length)]
         })
+    }
+}
+
+/**
+ * Decide si la hoja del gasto puede cerrarse (ver confirmValueChange). Se consulta al soltar la hoja,
+ * al tocar fuera y con el botón atrás.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+private class CloseGate {
+    var state: SheetState? = null
+    /** Posición de la hoja abierta (la menor vista), en píxeles desde arriba de la ventana. */
+    var top = Float.MAX_VALUE
+    /** La vista de la hoja: su alto y densidad se leen al soltar (al componer todavía no está medida). */
+    var view: android.view.View? = null
+    var dirty = false
+    var onBlocked: () -> Unit = {}
+
+    /** Últimas posiciones de la hoja (tiempo, píxeles), para medir la velocidad al soltar. */
+    private val samples = ArrayDeque<Pair<Long, Float>>()
+
+    fun track(offset: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        samples.addLast(now to offset)
+        while (samples.size > 2 && now - samples.first().first > VELOCITY_WINDOW_MS) samples.removeFirst()
+    }
+
+    /** Velocidad hacia abajo al soltar, en dp/s: cuánto bajó la hoja en la última décima de segundo. */
+    private fun velocityDp(density: Float): Float {
+        val now = android.os.SystemClock.uptimeMillis()
+        val recent = samples.filter { now - it.first <= VELOCITY_WINDOW_MS }
+        if (recent.size < 2) return 0f
+        val dt = (recent.last().first - recent.first().first).coerceAtLeast(1L) / 1000f
+        return (recent.last().second - recent.first().second) / dt / density
+    }
+
+    fun allowClose(): Boolean {
+        val offset = runCatching { state?.requireOffset() }.getOrNull() ?: return true
+        val v = view
+        val density = v?.resources?.displayMetrics?.density ?: return true
+        val height = (v.rootView?.height?.takeIf { it > 0 } ?: v.resources.displayMetrics.heightPixels).toFloat()
+        val start = if (top == Float.MAX_VALUE) 0f else top
+        val dragged = offset - start
+        val close = when {
+            // Sin arrastre: tocar fuera o el botón atrás.
+            dragged < 12 * density -> true
+            // Bajó más del 25 % de la altura de la hoja.
+            dragged >= (height - start) * CLOSE_FRACTION -> true
+            // Deslizamiento rápido y decidido hacia abajo: mucha velocidad y un recorrido mínimo, para que
+            // los movimientos al buscar en el formulario (p. ej. la categoría) no la cierren.
+            dragged >= maxOf(MIN_FLING_DP * density, (height - start) * MIN_FLING_FRACTION) &&
+                velocityDp(density) >= FLING_DP_PER_S -> true
+            else -> false
+        }
+        if (close && dirty) { onBlocked(); return false }
+        return close
+    }
+
+    private companion object {
+        const val CLOSE_FRACTION = 0.25f
+        const val FLING_DP_PER_S = 1800f
+        const val MIN_FLING_DP = 96f
+        const val MIN_FLING_FRACTION = 0.12f
+        const val VELOCITY_WINDOW_MS = 100L
     }
 }

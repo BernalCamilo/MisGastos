@@ -136,6 +136,10 @@ class MainViewModel(app: GastosApp) : ViewModel() {
     )
 
     /** Al abrir la app: actualiza el permiso y, si hace falta, reconecta la captura. */
+    init {
+        if (prefs.takeEmailRepair()) io { repo.repairEmailTxns() }
+    }
+
     fun checkCapture() {
         _access.value = CaptureStatus.hasAccess(appContext)
         if (_access.value && !CaptureStatus.connected.value && _repair.value != RepairState.REPAIRING) repairCapture()

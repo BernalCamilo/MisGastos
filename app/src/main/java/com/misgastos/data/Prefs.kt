@@ -69,6 +69,13 @@ class Prefs(context: Context) {
     fun setStartMonth(m: YearMonth) = write { it.copy(startMonth = m) }
     fun setAutoCapture(v: Boolean) = write { it.copy(autoCapture = v) }
     fun setPocketsFromMain(v: Boolean) = write { it.copy(pocketsFromMain = v) }
+
+    /** true una sola vez: la primera vez que abre la 2.5, para corregir los gastos que entraron por correo. */
+    fun takeEmailRepair(): Boolean {
+        if (sp.getBoolean(K_EMAIL_REPAIR, false)) return false
+        sp.edit().putBoolean(K_EMAIL_REPAIR, true).apply()
+        return true
+    }
     fun addPackage(p: String) = write { it.copy(monitoredPackages = it.monitoredPackages + p) }
     fun removePackage(p: String) = write { it.copy(monitoredPackages = it.monitoredPackages - p) }
 
@@ -80,5 +87,6 @@ class Prefs(context: Context) {
         const val K_POCKETS_FROM_MAIN = "pockets_from_main"
         const val K_ADDED_RAPPI = "added_rappi_v22"
         const val K_ADDED_DEFAULTS = "added_defaults_v24"
+        const val K_EMAIL_REPAIR = "email_repair_v25"
     }
 }

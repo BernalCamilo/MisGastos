@@ -13,8 +13,8 @@ android {
         applicationId = "com.misgastos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 23
-        versionName = "2.4"
+        versionCode = 33
+        versionName = "2.6.6"
     }
 
     buildTypes {

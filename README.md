@@ -15,7 +15,9 @@ bolsillos y categorías.
 - **Nuevo gasto** en una hoja desde abajo: el valor es el campo principal; luego comercio,
   categoría, bolsillo (con lo que le queda), medio de pago, préstamos, nota, "Recordar
   categoría" para el comercio y un resumen "Así queda". Al crear se guarda con la fecha de hoy;
-  la fecha se cambia al editar.
+  la fecha se cambia al editar. La hoja se cierra si se baja más del 25 % o con un
+  deslizamiento rápido y decidido; si no, vuelve a subir. Si hay cambios sin guardar,
+  pregunta "¿Descartar cambios?" en vez de cerrarse.
 - **Bolsillos**: el principal es el presupuesto del mes. Un ajuste define si los demás
   (ej. Almuerzos) van aparte, con su propio presupuesto y sobrante que se pierde, o si se
   descuentan del presupuesto del mes.
@@ -23,14 +25,19 @@ bolsillos y categorías.
   pagas tú) o con montos a mano. Solo cuenta como gasto tu parte. Las personas se eligen de
   una lista (sin duplicados: "julian" = "Julián") y se pueden unir. La pestaña "Me deben"
   agrupa por persona, permite marcar "Pagó" y guarda un historial.
-- **Gastos**: búsqueda y filtros por categoría, bolsillo, medio de pago y origen.
+- **Gastos**: búsqueda y filtros por categoría, bolsillo, medio de pago y origen. El resumen
+  muestra lo filtrado (tu parte), lo prestado y el total.
 - **Medios de pago**: se detectan del nombre de la tarjeta en la notificación
   (ej. "COP4,300.00 con Rappi" → Rappi). Si no trae nombre ("tarjeta terminada en 1178"),
   se usa la app que notificó (ej. Nu).
 - **Captura automática** con `NotificationListenerService`:
   - Fuentes: Google/Samsung Wallet, Nu, Nequi, Bancolombia, la app de Rappi (RappiCard) y
     SMS de bancos (ej. "Banco de Occidente informa que realizaste Compra en …"). Se ignoran
-    las promociones ("aprovecha", "descuento", "de regalo"…).
+    las promociones ("aprovecha", "descuento", "de regalo"…), los cupos que ofrecen
+    ("Addi: tu compra activó un cupo de $600.000… Aplican T&C") y los planes de operador.
+  - Recibos por correo (Gmail, Outlook, Correo Samsung): RappiCard, DiDi, PSE, Temu… El
+    comercio sale de la etiqueta ("Comercio", "Empresa"), de "compra en X por" o del
+    remitente. Los correos de publicidad, créditos y extractos se ignoran.
   - Cada notificación se identifica por app + id + tag (Google Wallet usa un tag fijo por
     compra), así que una compra republicada nunca se registra dos veces. En SMS la
     identidad incluye el texto, porque la app de mensajes reutiliza la misma notificación
@@ -43,7 +50,7 @@ bolsillos y categorías.
     El estado se ve en Ajustes y hay un aviso en el Resumen si no se pudo.
   - Registro de notificaciones en Ajustes para revisar qué se capturó. Si una compra llegó
     de una app no monitoreada, "Monitorear esta app y registrar" activa la app y registra
-    esas compras sin duplicarlas.
+    esas compras sin duplicarlas. Las notificaciones que Android ocultó también aparecen ahí.
 - **Widgets** para la pantalla de inicio (Jetpack Glance), con el mismo estilo de vidrio y
   vista previa real:
   - *Gasto por categoría*: dona con el porcentaje de cada categoría.
@@ -82,3 +89,15 @@ sdk.dir=C\:/Users/<usuario>/AppData/Local/Android/Sdk
    Permitir ajustes restringidos**, y volver a intentarlo.
 3. En Xiaomi/Huawei/Oppo: **Ajustes → Excluir de optimización de batería** e
    *Inicio automático*.
+4. **Android 15 o superior**: Android oculta a las apps que leen notificaciones las que cree
+   que traen un código (ej. "No. de autorización 123456"), y llegan como "Datos
+   confidenciales ocultos". Algunas compras de Nu y RappiCard se pierden por eso. Para
+   permitirlo, con el teléfono conectado por ADB (depuración USB):
+
+   ```bash
+   adb shell appops set com.misgastos RECEIVE_SENSITIVE_NOTIFICATIONS allow
+   ```
+
+   El ajuste se mantiene al actualizar la app. Con él la app también recibe los códigos de
+   verificación, pero no los guarda ni los envía a ningún lado (no tiene permiso de
+   Internet). Para quitarlo, usar `ignore` en vez de `allow`.
