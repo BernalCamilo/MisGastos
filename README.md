@@ -51,8 +51,10 @@ bolsillos y categorías.
   - Registro de notificaciones en Ajustes para revisar qué se capturó. Si una compra llegó
     de una app no monitoreada, "Monitorear esta app y registrar" activa la app y registra
     esas compras sin duplicarlas. Las notificaciones que Android ocultó también aparecen ahí.
-- **Widgets** para la pantalla de inicio (Jetpack Glance), con el mismo estilo de vidrio y
-  vista previa real:
+- **Widgets** para la pantalla de inicio (Jetpack Glance), de vidrio translúcido ("liquid
+  glass"): se ve el fondo de pantalla, el vidrio toma su color y tiene un canto iluminado.
+  Se adaptan al fondo: vidrio oscuro con texto blanco o vidrio claro con texto oscuro.
+  (Android no permite desenfocar el fondo detrás de un widget.) Con vista previa real:
   - *Gasto por categoría*: dona con el porcentaje de cada categoría.
   - *Resumen del mes*: gastado, presupuesto, % y balance.
   - *Bolsillos*: lo que queda en cada bolsillo.
