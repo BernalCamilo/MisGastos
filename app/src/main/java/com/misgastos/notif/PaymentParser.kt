@@ -86,7 +86,10 @@ object PaymentParser {
         RegexOption.IGNORE_CASE,
     )
     private val incomeKw = Regex(
-        """recibiste|te envi|te consign|abono|reembolso|devoluci|reversi|received|refund|ingreso""",
+        """recibiste|te envi|te consign|abono|reembolso|devoluci|revers|received|refund|ingreso|""" +
+            // Pagos a la tarjeta o al crédito: mueven plata entre tus cuentas, no son un gasto.
+            """gracias\s+por\s+(?:tu|su)\s+pago|pago\s+(?:de|a)\s+(?:tu|su)\s+(?:tarjeta|cr[eé]dito|obligaci)|""" +
+            """pago\s+recibido|recibimos\s+(?:tu|su)\s+pago|aplicamos\s+(?:tu|su)\s+pago""",
         RegexOption.IGNORE_CASE,
     )
     /** Compras que NO se hicieron: rechazadas, declinadas, fallidas, canceladas. */
@@ -123,12 +126,19 @@ object PaymentParser {
 
     fun issuer(full: String): String? = issuerRegex.find(full)?.groupValues?.get(1)?.trim()
 
+    /** "USD 15,99", "US$ 20", "EUR 9,99": el valor no está en pesos. */
+    private val foreignRegex = Regex("""\b(?:USD|US\$|EUR|€)\s?[0-9]""", RegexOption.IGNORE_CASE)
+
+    /** Compra en otra moneda: no se registra, porque el valor en pesos lo da el banco después (extracto). */
+    fun isForeign(title: String?, text: String?): Boolean =
+        foreignRegex.containsMatchIn(listOfNotNull(title, text).joinToString(" "))
+
     /** La notificación habla de una compra que no se completó (no debe registrarse). */
     fun isRejected(title: String?, text: String?): Boolean =
         rejectedKw.containsMatchIn(listOfNotNull(title, text).joinToString(" "))
 
     private val merchantRegex = Regex(
-        """(?:^|\s)(?:en|a|at)\s+(?!las?\s|los\s|tus?\s|sus?\s)(.+?)(?=\s+(?:con|el|desde|por|a las|with|on|tarjeta|T\.?\s?Cred|T\.?\s?Deb)\b|\s+\d{1,2}:\d{2}|\s+\d{1,2}/\d{1,2}|[.;,](?:\s|$)|$)""",
+        """(?:^|\s)(?:en|a|at)\s+(?!las?\s|los\s|tus?\s|sus?\s)(.+?)(?=\s+(?:con|el|desde|por|a las|with|on|tarjeta|T\.?\s?Cred|T\.?\s?Deb|(?:en|a)\s+\d+\s+cuotas?)\b|\s+\d{1,2}:\d{2}|\s+\d{1,2}/\d{1,2}|[.;,](?:\s|$)|$)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -181,6 +191,7 @@ object PaymentParser {
 
         if (pkg in EMAIL_APPS) return parseEmail(title, full)
 
+        if (foreignRegex.containsMatchIn(full)) return null
         if (!purchaseKw.containsMatchIn(full)) return null
         if (promoKw.containsMatchIn(full)) return null
         // Primero "compra en X por $" (Occidente, Rappi, Nu); luego el comercio después del valor.

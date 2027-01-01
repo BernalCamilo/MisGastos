@@ -21,7 +21,10 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
      * Guarda el gasto. Si [loans] no es null, reemplaza los préstamos del gasto por esa lista
      * (los que tienen id se actualizan, los nuevos se crean y los que ya no están se borran).
      */
-    suspend fun saveTxn(t: Txn, rememberForMerchant: Boolean, loans: List<Loan>? = null) {
+    suspend fun saveTxn(t: Txn, rememberForMerchant: Boolean, loans: List<Loan>? = null) =
+        watchLimit(t.categoryId, t.timestamp) { saveTxnNow(t, rememberForMerchant, loans) }
+
+    private suspend fun saveTxnNow(t: Txn, rememberForMerchant: Boolean, loans: List<Loan>?) {
         val txnId = if (t.id == 0L) dao.insertTxn(t) else { dao.updateTxn(t); t.id }
         if (loans != null) {
             val keep = loans.filter { it.id != 0L }.map { it.id }.toSet()
@@ -42,6 +45,36 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
     suspend fun deleteTxn(t: Txn) {
         dao.deleteLoansForTxn(t.id)
         dao.deleteTxn(t)
+    }
+
+    // ---------- Límites por categoría ----------
+
+    /** Se llama cuando un gasto hace que una categoría llegue al 80 % o al 100 % de su límite. */
+    var onLimitCrossed: ((LimitAlert) -> Unit)? = null
+
+    /** Lo que llevas gastado (tuyo, sin lo prestado) en una categoría en el mes de [ts]. */
+    private suspend fun categorySpent(catId: Long, ts: Long): Long {
+        val m = Budget.monthOf(ts)
+        val to = Budget.monthStart(m.plusMonths(1))
+        val lent = lentByTxn(dao.loansOnce())
+        return dao.txnsSince(Budget.monthStart(m)).filter { it.timestamp < to && it.categoryId == catId }
+            .sumOf { myAmount(it, lent) }
+    }
+
+    /**
+     * Ejecuta [block] (que guarda un gasto) y avisa si con eso la categoría cruzó el 80 % o el 100 % de su límite.
+     * Solo para el mes actual: corregir gastos de meses pasados no manda avisos.
+     */
+    private suspend fun <T> watchLimit(catId: Long?, ts: Long, block: suspend () -> T): T {
+        val notify = onLimitCrossed
+        val cat = catId?.let { id -> dao.categoriesOnce().firstOrNull { it.id == id } }
+        val limit = cat?.monthlyLimit ?: 0L
+        if (notify == null || cat == null || limit <= 0 || Budget.monthOf(ts) != java.time.YearMonth.now()) return block()
+        val before = categorySpent(cat.id, ts)
+        val result = block()
+        val after = categorySpent(cat.id, ts)
+        Limits.crossed(limit, before, after)?.let { notify(LimitAlert(cat, Budget.monthOf(ts), limit, after, it)) }
+        return result
     }
 
     // ---------- Personas ----------
@@ -198,15 +231,17 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
      * seguridad (ej. un correo con "No. de autorización 123456"): solo llega "Datos confidenciales
      * ocultos". Se deja en el registro para que se vea qué pasó.
      */
-    suspend fun logHidden(key: String, pkg: String, title: String?, postTime: Long) = notificationLock.withLock {
-        if (pkg !in prefs.settings.value.monitoredPackages) return@withLock
+    /** Devuelve true si es un aviso oculto nuevo de una app monitoreada (para avisarle a la persona). */
+    suspend fun logHidden(key: String, pkg: String, title: String?, postTime: Long): Boolean = notificationLock.withLock {
+        if (pkg !in prefs.settings.value.monitoredPackages) return@withLock false
         val seenKey = "hidden|$key|$postTime"
-        if (dao.seenNotification(seenKey) != null) return@withLock
+        if (dao.seenNotification(seenKey) != null) return@withLock false
         dao.insertSeen(SeenNotification(key = seenKey, txnId = null, timestamp = System.currentTimeMillis(),
             packageName = pkg, notifId = 0, tag = null))
         dao.insertLog(NotificationLog(packageName = pkg, title = title, text = null, timestamp = postTime,
             result = "Android ocultó el contenido (cree que trae un código de seguridad); no se pudo leer"))
         dao.trimLog()
+        true
     }
 
     /**
@@ -264,6 +299,8 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
             }
             !settings.autoCapture -> "Captura automática desactivada"
             parsed == null && PaymentParser.isRejected(title, text) -> "Compra rechazada o fallida, no se registró"
+            parsed == null && PaymentParser.isForeign(title, text) ->
+                "Compra en otra moneda, no se registró: agrégala a mano o sube el extracto para tener el valor en pesos"
             parsed == null -> "No se reconoció como pago"
             else -> {
                 val dup = findDuplicate(id, parsed, postTime)
@@ -280,7 +317,8 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
                     "Duplicado (ya registrado)"
                 } else {
                     val rule = dao.rulesOnce().firstOrNull { parsed.merchant.contains(it.pattern, ignoreCase = true) }
-                    val txnId = dao.insertTxn(
+                    val txnId = watchLimit(rule?.categoryId, postTime) {
+                        dao.insertTxn(
                         Txn(
                             amount = parsed.amount,
                             merchant = parsed.merchant,
@@ -292,10 +330,11 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
                             sourcePackage = pkg,
                             rawText = listOfNotNull(title, text).joinToString(" | "),
                         )
-                    )
+                        )
+                    }
                     dao.insertSeen(id.toSeen(txnId, now))
                     dao.trimSeen(now - 120L * 24 * 60 * 60 * 1000)
-                    "Registrado: ${parsed.amount} en ${parsed.merchant}"
+                    "Registrado: ${com.misgastos.ui.money(parsed.amount)} en ${parsed.merchant}"
                 }
             }
         }

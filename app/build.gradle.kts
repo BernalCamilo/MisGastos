@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -7,14 +9,27 @@ plugins {
 
 android {
     namespace = "com.misgastos"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.misgastos"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 34
-        versionName = "2.7"
+        targetSdk = 36
+        versionCode = 41
+        versionName = "3.3"
+    }
+
+    // Clave de subida de Google Play: vive en tu carpeta de usuario (tools/crear-clave-subida.ps1),
+    // nunca en el repositorio.
+    val uploadProps = File(System.getProperty("user.home"), ".android-keys/misgastos-upload.properties")
+    signingConfigs {
+        if (uploadProps.exists()) create("upload") {
+            val p = Properties().apply { uploadProps.inputStream().use { load(it) } }
+            storeFile = File(p.getProperty("storeFile"))
+            storePassword = p.getProperty("storePassword")
+            keyAlias = p.getProperty("keyAlias")
+            keyPassword = p.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
@@ -24,6 +39,12 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Firmado con la clave de depuración para poder instalarlo directamente.
             signingConfig = signingConfigs.getByName("debug")
+        }
+        // Versión para Google Play: igual a release, firmada con la clave de subida.
+        // Se genera con ./gradlew bundlePlay (app/build/outputs/bundle/play/app-play.aab).
+        create("play") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.findByName("upload")
         }
     }
     compileOptions {
@@ -40,12 +61,15 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.glance:glance-appwidget:1.1.0")
+    // Abrir extractos en PDF (con contraseña) y leer su texto dentro del teléfono.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     val room = "2.6.1"
     implementation("androidx.room:room-runtime:$room")

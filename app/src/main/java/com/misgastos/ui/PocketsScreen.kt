@@ -85,7 +85,7 @@ fun PocketsScreen(s: UiState, vm: MainViewModel) {
                     money(row.remaining),
                     if (row.remaining < 0) Red else Green,
                 )
-                ProgressLine(row.ratio, Color(row.pocket.color))
+                ProgressLine(row.ratio, if (row.remaining < 0) Red else Color(row.pocket.color))
             }
         }
         item {

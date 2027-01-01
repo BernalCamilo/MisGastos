@@ -2,6 +2,12 @@ package com.misgastos.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.misgastos.data.LimitRow
+import com.misgastos.data.Limits
 import com.misgastos.data.PocketRow
 import java.time.YearMonth
 
@@ -47,7 +55,7 @@ fun DashboardScreen(s: UiState, capture: CaptureUi, onRepairCapture: () -> Unit)
                             caption = if (over) "excedido" else "quedan",
                             value = money(kotlin.math.abs(quickPocket.remaining)),
                             detail = "de ${money(quickPocket.budget)}",
-                            valueColor = if (over) Red else Color.White,
+                            valueColor = if (over) Red else Ink,
                         )
                     }
                     if (s.owedToMe > 0) {
@@ -64,27 +72,34 @@ fun DashboardScreen(s: UiState, capture: CaptureUi, onRepairCapture: () -> Unit)
                 }
             }
         }
+        val limits = Limits.rows(s.categories, cur.txns, s.lent)
+        if (limits.isNotEmpty()) item { LimitsPanel(limits, s.month) }
         item {
-            Panel {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    DonutChart(cur.slices, cur.totalSpent)
-                }
+            Panel(title = "En qué se te fue") {
                 if (cur.slices.isEmpty()) {
                     Text("Sin gastos este mes", Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else if (cur.others.any { it.spent > 0 }) {
-                    Text("Incluye todos los bolsillos", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    // Una sola barra: cada tramo es una categoría, del tamaño de lo que gastaste en ella.
+                    Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp))) {
+                        cur.slices.forEach { sl ->
+                            if (sl.amount > 0) Box(Modifier.weight(sl.amount.toFloat()).fillMaxHeight().background(billColor(sl.color)))
+                        }
+                    }
+                    Text(
+                        "Total ${money(cur.totalSpent)}" + if (cur.others.any { it.spent > 0 }) " · todos los bolsillos" else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 cur.slices.forEach { sl ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Dot(sl.color)
-                        Spacer(Modifier.width(8.dp))
-                        Text(sl.name, Modifier.weight(1f))
-                        Text(money(sl.amount), fontWeight = FontWeight.Medium)
+                        CategoryBadge(sl.name, sl.color, 32.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(sl.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(money(sl.amount), fontWeight = FontWeight.SemiBold)
                         Text(
                             percent(if (cur.totalSpent > 0) sl.amount.toFloat() / cur.totalSpent else 0f),
-                            Modifier.width(64.dp).padding(start = 8.dp),
-                            style = MaterialTheme.typography.bodySmall,
+                            Modifier.width(56.dp).padding(start = 8.dp),
+                            style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -92,17 +107,12 @@ fun DashboardScreen(s: UiState, capture: CaptureUi, onRepairCapture: () -> Unit)
             }
         }
 
+        // Lo que llevas ahorrado (o debiendo) sumando todos los meses. El resto ya está en el billete.
         item {
-            Panel(title = "Dinero total") {
-                LabelValue("Dinero acumulado", money(s.accumulated), if (s.accumulated < 0) Red else Color.Unspecified)
-                LabelValue("Presupuesto del mes", money(cur.budget))
-                LabelValue("Gasto del mes", money(cur.spent))
-                LabelValue("Balance del mes", money(cur.balance), if (cur.balance < 0) Red else Green)
-                ProgressWithPercent(cur.ratio)
-                if (s.owedToMe > 0) LabelValue("Te deben (préstamos)", money(s.owedToMe), Amber)
-                Text(if (cur.pocketsFromMain) "Incluye todos los bolsillos" else "Bolsillo $mainName",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Panel {
+                LabelValue("Dinero acumulado", money(s.accumulated), if (s.accumulated < 0) Red else Green)
+                Text(if (cur.pocketsFromMain) "Suma de todos los meses · incluye todos los bolsillos" else "Suma de todos los meses · bolsillo $mainName",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -137,38 +147,58 @@ fun DashboardScreen(s: UiState, capture: CaptureUi, onRepairCapture: () -> Unit)
                 }
             }
         }
+
+        item { AiAdvisorCard(s) }
     }
 }
 
-/** Lo más importante primero: cuánto te queda este mes y cuánto puedes gastar por día. */
+/**
+ * Lo más importante primero, como un billete: cuánto te queda este mes y cuánto puedes gastar por
+ * día. Verde (el del billete de $100.000) si vas bien; rojo (el de $10.000) si te pasaste.
+ */
 @Composable
 private fun Hero(cur: com.misgastos.data.MonthSummary, month: YearMonth) {
     val now = YearMonth.now()
     val left = cur.balance
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-        Text(
-            if (left >= 0) (if (month == now) "Disponible este mes" else "Te sobró este mes") else "Te pasaste del presupuesto",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            money(kotlin.math.abs(left)),
-            fontSize = 42.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp,
-            color = if (left < 0) Red else Color.White,
-            style = MaterialTheme.typography.displaySmall,
-        )
-        val detail = when {
-            month == now -> {
-                val today = java.time.LocalDate.now()
-                val daysLeft = month.lengthOfMonth() - today.dayOfMonth + 1
-                val perDay = if (left > 0) left / daysLeft else 0L
-                "de ${money(cur.budget)} · quedan $daysLeft ${if (daysLeft == 1) "día" else "días"} · ${money(perDay)}/día"
-            }
-            month < now -> "de ${money(cur.budget)} · mes cerrado"
-            else -> "de ${money(cur.budget)} · mes por empezar"
+    val bill = if (left < 0) Color(0xFFB23A22) else Brand
+    val soft = Color.White.copy(alpha = 0.78f)
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(bill)) {
+        // Marca de agua del billete: dos anillos en la esquina.
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val c = androidx.compose.ui.geometry.Offset(size.width - 30.dp.toPx(), 26.dp.toPx())
+            val st = androidx.compose.ui.graphics.drawscope.Stroke(14.dp.toPx())
+            drawCircle(Color.White.copy(alpha = 0.10f), radius = 62.dp.toPx(), center = c, style = st)
+            drawCircle(Color.White.copy(alpha = 0.06f), radius = 104.dp.toPx(), center = c, style = st)
         }
-        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(10.dp))
-        ProgressLine(cur.ratio, statusColor(cur.ratio), height = 8.dp)
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Text(
+                if (left >= 0) (if (month == now) "Te quedan este mes" else "Te sobró este mes") else "Te pasaste del presupuesto",
+                style = MaterialTheme.typography.bodyMedium, color = soft,
+            )
+            Text(
+                money(kotlin.math.abs(left)),
+                fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp,
+                color = Color.White, style = MaterialTheme.typography.displaySmall,
+            )
+            val detail = when {
+                month == now -> {
+                    val today = java.time.LocalDate.now()
+                    val daysLeft = month.lengthOfMonth() - today.dayOfMonth + 1
+                    val dias = if (daysLeft == 1) "día" else "días"
+                    if (left > 0) "${money(left / daysLeft)} al día · quedan $daysLeft $dias"
+                    else "de ${money(cur.budget)} · quedan $daysLeft $dias"
+                }
+                month < now -> "de ${money(cur.budget)} · mes cerrado"
+                else -> "de ${money(cur.budget)} · mes por empezar"
+            }
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = soft)
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.22f))) {
+                Box(Modifier.fillMaxWidth(cur.ratio.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Gastado ${money(cur.spent)} de ${money(cur.budget)}", style = MaterialTheme.typography.labelSmall, color = soft)
+        }
     }
 }
 
@@ -218,5 +248,47 @@ private fun PocketSummary(row: PocketRow, month: YearMonth) {
             style = MaterialTheme.typography.bodySmall,
             color = if (row.remaining >= 0) MaterialTheme.colorScheme.onSurfaceVariant else Red,
         )
+    }
+}
+
+/**
+ * Límites por categoría: una barra por categoría que pasa de verde a ámbar al 80 % y a rojo al 100 %,
+ * con lo que queda (o cuánto te pasaste) debajo. Las más cerca de pasarse van primero.
+ */
+@Composable
+private fun LimitsPanel(rows: List<LimitRow>, month: YearMonth) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val finished = month < YearMonth.now()
+    Panel(title = "Límites del mes") {
+        rows.forEach { r ->
+            val color = statusColor(r.ratio)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CategoryBadge(r.category.name, r.category.color, 26.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(r.category.name, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Text(
+                        "${(r.ratio * 100).toInt()} %",
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (r.level > 0) color else Color.Unspecified,
+                    )
+                }
+                ProgressLine(r.ratio, color, height = 8.dp)
+                Row {
+                    Text(
+                        when {
+                            r.remaining < 0 -> "Te pasaste por ${money(-r.remaining)}"
+                            r.remaining == 0L -> "Llegaste al límite"
+                            finished -> "Sobró ${money(r.remaining)}"
+                            else -> "Quedan ${money(r.remaining)}"
+                        },
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (r.remaining < 0) Red else muted,
+                    )
+                    Text("${money(r.spent)} de ${money(r.limit)}", style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+            }
+        }
     }
 }

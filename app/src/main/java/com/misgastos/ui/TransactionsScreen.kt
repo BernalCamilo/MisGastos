@@ -33,11 +33,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -95,7 +97,7 @@ import java.time.ZoneId
 private const val NONE = -1L
 
 @Composable
-fun TransactionsScreen(s: UiState, onEdit: (Txn) -> Unit) {
+fun TransactionsScreen(s: UiState, onImportStatement: () -> Unit = {}, onEdit: (Txn) -> Unit) {
     val cur = s.current
     val cats = s.categories.associateBy { it.id }
     val pockets = s.pockets.associateBy { it.id }
@@ -136,6 +138,13 @@ fun TransactionsScreen(s: UiState, onEdit: (Txn) -> Unit) {
         item {
             LazyRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
+                    AssistChip(
+                        onClick = onImportStatement,
+                        label = { Text("Subir extracto") },
+                        leadingIcon = { Icon(Icons.Filled.UploadFile, null, Modifier.size(16.dp)) },
+                    )
+                }
+                item {
                     FilterMenu("Categoría", fCategory,
                         listOf(NONE to "Sin categoría") + s.categories.map { it.id to it.name }) { fCategory = it }
                 }
@@ -148,7 +157,7 @@ fun TransactionsScreen(s: UiState, onEdit: (Txn) -> Unit) {
                 }
                 item {
                     FilterMenu("Origen", fSource,
-                        listOf(Txn.SOURCE_AUTO to "Automático", Txn.SOURCE_MANUAL to "Manual")) { fSource = it }
+                        listOf(Txn.SOURCE_AUTO to "Automático", Txn.SOURCE_MANUAL to "Manual", Txn.SOURCE_STATEMENT to "Extracto")) { fSource = it }
                 }
                 if (anyFilter) {
                     item {
@@ -214,7 +223,7 @@ fun TransactionsScreen(s: UiState, onEdit: (Txn) -> Unit) {
                 val method = t.paymentMethodId?.let { methods[it] }
                 Column(Modifier.fillMaxWidth().clickable { onEdit(t) }) {
                     Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Dot(cat?.color ?: 0xFF6F6E69, 12.dp)
+                        CategoryBadge(cat?.name ?: "Sin categoría", cat?.color ?: 0xFF6F6E69, 36.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(t.merchant.ifBlank { "Sin comercio" }, fontWeight = FontWeight.Medium,
@@ -268,10 +277,14 @@ private fun <K> FilterMenu(label: String, selected: K?, options: List<Pair<K, St
     }
 }
 
+/** Datos con los que se abre un gasto nuevo: la hora y el medio de pago de un aviso que Android ocultó. */
+data class Prefill(val timestamp: Long, val methodId: Long?, val hint: String)
+
 /** Crear o editar un gasto. [initial] null = nuevo gasto en [month]. */
 @Composable
 fun TxnDialog(
     initial: Txn?,
+    prefill: Prefill? = null,
     month: YearMonth,
     categories: List<Category>,
     pockets: List<Pocket>,
@@ -290,7 +303,7 @@ fun TxnDialog(
     var creatingCategory by remember { mutableStateOf(false) }
     var creatingPocket by remember { mutableStateOf(false) }
     var creatingMethod by remember { mutableStateOf(false) }
-    var methodId by remember { mutableStateOf(initial?.paymentMethodId) }
+    var methodId by remember { mutableStateOf(initial?.paymentMethodId ?: prefill?.methodId) }
     val context = LocalContext.current
     val zone = ZoneId.systemDefault()
     var amount by remember { mutableStateOf(initial?.amount?.toString() ?: "") }
@@ -298,7 +311,7 @@ fun TxnDialog(
     var note by remember { mutableStateOf(initial?.note ?: "") }
     var timestamp by remember {
         mutableLongStateOf(
-            initial?.timestamp ?: if (month == YearMonth.now()) System.currentTimeMillis()
+            initial?.timestamp ?: prefill?.timestamp ?: if (month == YearMonth.now()) System.currentTimeMillis()
             else month.atDay(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         )
     }
@@ -350,7 +363,8 @@ fun TxnDialog(
                 amount = amountValue,
                 merchant = merchant.trim(),
                 // Al crear, el gasto queda con la fecha y hora de hoy; al editar, la que se eligió.
-                timestamp = if (initial == null) System.currentTimeMillis() else timestamp,
+                // (desde un aviso oculto, la hora del aviso).
+                timestamp = if (initial == null) prefill?.timestamp ?: System.currentTimeMillis() else timestamp,
                 categoryId = categoryId,
                 pocketId = pocketId,
                 paymentMethodId = methodId,
@@ -364,7 +378,9 @@ fun TxnDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF141A35),
+        // No se mete debajo de la barra de estado (hora, batería).
+        modifier = Modifier.statusBarsPadding(),
+        containerColor = CardColor,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.35f)) },
     ) {
@@ -383,6 +399,10 @@ fun TxnDialog(
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 )
                 TextButton(onClick = ::save, enabled = canSave) { Text("Guardar", color = if (canSave) BlueText else Color.Gray) }
+            }
+
+            if (initial == null && prefill != null) {
+                Text(prefill.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             // Valor: el campo protagonista, editable y con el teclado numérico.
@@ -640,7 +660,7 @@ private fun SheetLabel(text: String) {
 }
 
 /** Muestra "45900" como "$45.900" mientras se escribe, sin cambiar el valor guardado (solo dígitos). */
-private object MoneyVisualTransformation : VisualTransformation {
+internal object MoneyVisualTransformation : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val digits = text.text
         if (digits.isEmpty()) return TransformedText(AnnotatedString(""), OffsetMapping.Identity)

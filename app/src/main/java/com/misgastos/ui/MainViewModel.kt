@@ -158,6 +158,7 @@ class MainViewModel(app: GastosApp) : ViewModel() {
     fun prevMonth() { _month.value = _month.value.minusMonths(1) }
     fun nextMonth() { _month.value = _month.value.plusMonths(1) }
     fun thisMonth() { _month.value = YearMonth.now() }
+    fun showMonth(m: YearMonth) { _month.value = m }
 
     private fun io(block: suspend () -> Unit) = viewModelScope.launch(Dispatchers.IO) { block() }
 

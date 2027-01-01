@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +39,41 @@ import androidx.compose.ui.unit.dp
 
 fun openNotificationAccess(context: Context) =
     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+
+/**
+ * Aviso destacado que exige Google Play antes de enviar a la persona a dar acceso a las
+ * notificaciones: qué se lee, para qué y que no sale del teléfono. Devuelve la acción que muestra
+ * el aviso; solo si la persona acepta se abren los ajustes de Android.
+ */
+@Composable
+fun rememberNotificationAccessRequest(): () -> Unit {
+    val context = LocalContext.current
+    var show by remember { mutableStateOf(false) }
+    if (show) {
+        AlertDialog(
+            onDismissRequest = { show = false },
+            title = { Text("Leer las notificaciones de tus pagos") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Para registrar tus gastos solos, Mis Gastos necesita leer las notificaciones que llegan a " +
+                            "este teléfono y encontrar los avisos de compra de tus bancos, billeteras y tiendas: " +
+                            "valor, comercio, fecha y medio de pago.",
+                    )
+                    Text("• Solo convierte en gasto los avisos de las apps marcadas en Ajustes → Apps monitoreadas.")
+                    Text("• Guarda el texto de los avisos que traen un valor en dinero en un registro dentro del teléfono, para que puedas revisar qué leyó.")
+                    Text("• La app no tiene acceso a Internet: nada de lo que lee sale del teléfono.")
+                    Text("• Puedes quitar el acceso cuando quieras en los ajustes de Android.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { show = false; openNotificationAccess(context) }) { Text("Aceptar y continuar") }
+            },
+            dismissButton = { TextButton(onClick = { show = false }) { Text("Ahora no") } },
+        )
+    }
+    return { show = true }
+}
 
 /** "hace 5 min", "hace 3 h", "hace 2 días", "nunca". */
 fun ago(ts: Long): String {
@@ -53,11 +94,12 @@ fun ago(ts: Long): String {
 @Composable
 fun CaptureBanner(c: CaptureUi, onRepair: () -> Unit) {
     val context = LocalContext.current
+    val requestAccess = rememberNotificationAccessRequest()
     when {
         !c.access -> BannerBox(Amber) {
             Text("La captura automática no tiene acceso a las notificaciones", fontWeight = FontWeight.SemiBold)
             Text("Los pagos no se registran solos hasta que le des acceso.", style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { openNotificationAccess(context) }) { Text("Dar acceso") }
+            Button(onClick = { requestAccess() }) { Text("Dar acceso") }
         }
         c.connected -> Unit
         c.repair == RepairState.REPAIRING -> BannerBox(MaterialTheme.colorScheme.outline) {
@@ -74,7 +116,7 @@ fun CaptureBanner(c: CaptureUi, onRepair: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { openNotificationAccess(context) }) { Text("Abrir acceso") }
+                Button(onClick = { requestAccess() }) { Text("Abrir acceso") }
                 OutlinedButton(onClick = onRepair) { Text("Reintentar") }
             }
         }
@@ -98,6 +140,7 @@ private fun BannerBox(color: Color, content: @Composable ColumnScope.() -> Unit)
 @Composable
 fun CaptureStatusPanel(c: CaptureUi, autoCapture: Boolean, onRepair: () -> Unit) {
     val context = LocalContext.current
+    val requestAccess = rememberNotificationAccessRequest()
     val (label, color) = when {
         !c.access -> "Sin acceso a notificaciones" to Amber
         c.connected -> "Conectada" to Green
@@ -116,13 +159,13 @@ fun CaptureStatusPanel(c: CaptureUi, autoCapture: Boolean, onRepair: () -> Unit)
     LabelValue("Última notificación recibida", ago(c.lastNotification))
     LabelValue("Última conexión del servicio", ago(c.lastConnected))
     if (!c.access) {
-        Button(onClick = { openNotificationAccess(context) }) { Text("Dar acceso a notificaciones") }
+        Button(onClick = { requestAccess() }) { Text("Dar acceso a notificaciones") }
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!c.connected) {
                 Button(onClick = onRepair, enabled = c.repair != RepairState.REPAIRING) { Text("Reconectar") }
             }
-            OutlinedButton(onClick = { openNotificationAccess(context) }) { Text("Revisar acceso") }
+            OutlinedButton(onClick = { requestAccess() }) { Text("Revisar acceso") }
         }
         if (c.repair == RepairState.FAILED) {
             Text(

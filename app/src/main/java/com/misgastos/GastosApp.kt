@@ -5,6 +5,7 @@ import com.misgastos.data.AppDatabase
 import com.misgastos.data.Prefs
 import com.misgastos.data.Repository
 import com.misgastos.notif.CaptureStatus
+import com.misgastos.notif.LimitNotifier
 import com.misgastos.widget.updateAllWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +18,9 @@ import kotlinx.coroutines.launch
 class GastosApp : Application() {
     val db by lazy { AppDatabase.create(this) }
     val prefs by lazy { Prefs(this) }
-    val repository by lazy { Repository(db.dao(), prefs) }
+    val repository by lazy {
+        Repository(db.dao(), prefs).also { r -> r.onLimitCrossed = { LimitNotifier.notify(this, it) } }
+    }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

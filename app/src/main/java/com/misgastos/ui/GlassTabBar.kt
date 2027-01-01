@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -50,9 +51,8 @@ fun GlassTabBar(
         if (showAdd) {
             Box(
                 Modifier.padding(end = 6.dp, bottom = 12.dp).size(58.dp)
-                    .shadow(14.dp, RoundedCornerShape(20.dp))
-                    .clip(RoundedCornerShape(20.dp)).background(Blue)
-                    .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
+                    .shadow(10.dp, RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(20.dp)).background(Brand)
                     .clickable(role = Role.Button, onClick = onAdd),
                 contentAlignment = Alignment.Center,
             ) {
@@ -61,17 +61,20 @@ fun GlassTabBar(
         }
         Row(
             Modifier.fillMaxWidth().height(62.dp)
-                .clip(RoundedCornerShape(50)).background(Night.copy(alpha = 0.93f))
-                .glass(RoundedCornerShape(50), tint = 0.10f, edge = 0.35f)
+                .shadow(12.dp, RoundedCornerShape(50))
+                .clip(RoundedCornerShape(50)).background(CardHigh)
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
+            // La barra tiene alto fijo: con letra muy grande el texto se limita a 1,3× para que
+            // "Me deben" no se corte. El ícono y su descripción siguen disponibles para TalkBack.
+            val labelSize = (10f * minOf(1f, 1.3f / LocalDensity.current.fontScale)).sp
             TABS.forEachIndexed { i, t ->
                 val selected = i == tab
                 Column(
                     Modifier.weight(1f).padding(horizontal = 2.dp).clip(RoundedCornerShape(22.dp))
-                        .background(if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                        .background(if (selected) Brand.copy(alpha = 0.35f) else Color.Transparent)
                         .clickable(role = Role.Tab) { onSelect(i) }
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -81,7 +84,7 @@ fun GlassTabBar(
                         tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        t.title, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        t.title, fontSize = labelSize, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

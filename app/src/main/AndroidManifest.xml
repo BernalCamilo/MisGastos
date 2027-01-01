@@ -8,6 +8,8 @@
       es necesario para que ese ajuste tenga efecto.
     -->
     <uses-permission android:name="android.permission.RECEIVE_SENSITIVE_NOTIFICATIONS" />
+    <!-- Avisos cuando una categoría llega al 80 % o al 100 % de su límite mensual. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".GastosApp"

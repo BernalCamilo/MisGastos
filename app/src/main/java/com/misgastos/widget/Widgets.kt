@@ -151,7 +151,7 @@ class PocketsWidget : GlanceAppWidget() {
                             )
                         }
                         Spacer(GlanceModifier.height(4.dp))
-                        Bar(g, row.ratio, Color(row.pocket.color))
+                        Bar(g, row.ratio, if (row.remaining < 0) g.red else Color(row.pocket.color))
                     }
                 }
             }

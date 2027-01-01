@@ -42,6 +42,8 @@ data class Category(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val color: Long,
+    /** Cuánto quieres gastar como máximo al mes en esta categoría (todos los bolsillos). null = sin límite. */
+    val monthlyLimit: Long? = null,
 )
 
 @Entity(tableName = "transactions", indices = [Index("timestamp")])
@@ -54,7 +56,7 @@ data class Txn(
     val categoryId: Long? = null,
     /** null = bolsillo por defecto. */
     val pocketId: Long? = null,
-    /** "manual" o "auto". */
+    /** "manual", "auto" o "extracto". */
     val source: String = SOURCE_MANUAL,
     val sourcePackage: String? = null,
     val rawText: String? = null,
@@ -64,6 +66,8 @@ data class Txn(
     companion object {
         const val SOURCE_MANUAL = "manual"
         const val SOURCE_AUTO = "auto"
+        /** Agregado al comparar con un extracto del banco. */
+        const val SOURCE_STATEMENT = "extracto"
     }
 }
 

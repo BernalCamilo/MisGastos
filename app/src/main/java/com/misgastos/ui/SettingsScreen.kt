@@ -1,8 +1,16 @@
 package com.misgastos.ui
 
 import android.content.Context
+import android.Manifest
 import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.Settings as AndroidSettings
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AssistChip
+import com.misgastos.statement.CedulaStore
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +54,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.misgastos.data.Category
 import com.misgastos.data.PaymentMethod
+import com.misgastos.notif.LimitNotifier
 import com.misgastos.notif.PaymentParser
 
 fun hasNotificationAccess(context: Context): Boolean =
@@ -59,6 +68,8 @@ fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
     val log by vm.log.collectAsState()
     val settings = s.settings
     var editingCategory by remember { mutableStateOf<Category?>(null) }
+    // Permiso para los avisos de límite (Android 13+). Se pide la primera vez que pones un límite.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     var editingMethod by remember { mutableStateOf<PaymentMethod?>(null) }
     var balanceText by remember(settings.initialBalance) { mutableStateOf(settings.initialBalance.toString()) }
 
@@ -121,11 +132,43 @@ fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
                         IconButton(onClick = { vm.prefs.removePackage(pkg) }) { Icon(Icons.Filled.Delete, "Quitar") }
                     }
                 }
+                // Apps conocidas que aún no se leen: SMS y correo no vienen activadas, pero muchos
+                // bancos (Occidente, Davivienda, Bancolombia) avisan las compras por ahí.
+                val suggested = PaymentParser.KNOWN_APPS.filterKeys { it !in settings.monitoredPackages }
+                if (suggested.isNotEmpty()) {
+                    Text("Agregar", style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        suggested.forEach { (pkg, name) ->
+                            AssistChip(
+                                onClick = { vm.prefs.addPackage(pkg) },
+                                label = { Text(name) },
+                                leadingIcon = { Icon(Icons.Filled.Add, null) },
+                            )
+                        }
+                    }
+                }
                 Text(
-                    "¿Tu banco no está? Haz un pago y búscalo en el registro de abajo: toca \"Monitorear esta app\".",
+                    "Si tu banco te avisa por SMS o por correo, agrega Mensajes o tu app de correo. " +
+                        "¿Tu banco no está? Haz un pago y búscalo en el registro de abajo: toca \"Monitorear esta app\".",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        // ---- Extractos: cédula guardada ----
+        item {
+            val cedula = remember { CedulaStore(context) }
+            var saved by remember { mutableStateOf(cedula.hasSaved()) }
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { saved = cedula.hasSaved() }
+            Panel(title = "Extractos bancarios") {
+                Text(
+                    if (saved) "La cédula para abrir los extractos está guardada en este teléfono, cifrada."
+                    else "No hay cédula guardada. Si un extracto tiene contraseña, la app te la pide al subirlo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (saved) OutlinedButton(onClick = { cedula.clear(); saved = false }) { Text("Olvidar cédula guardada") }
             }
         }
 
@@ -170,7 +213,13 @@ fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Dot(c.color, 12.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text(c.name, Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text(c.name)
+                            c.monthlyLimit?.let {
+                                Text("Límite ${money(it)} al mes", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         IconButton(onClick = { editingCategory = c }) { Icon(Icons.Filled.Edit, "Editar") }
                     }
                 }
@@ -281,7 +330,13 @@ fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
 
     editingCategory?.let { c ->
         CategoryDialog(c,
-            onSave = { vm.saveCategory(it); editingCategory = null },
+            onSave = {
+                vm.saveCategory(it)
+                editingCategory = null
+                if (it.monthlyLimit != null && !LimitNotifier.canNotify(context) && Build.VERSION.SDK_INT >= 33) {
+                    askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
             onDelete = if (c.id != 0L) ({ vm.deleteCategory(c); editingCategory = null }) else null,
             onDismiss = { editingCategory = null })
     }
@@ -291,6 +346,7 @@ fun SettingsScreen(s: UiState, vm: MainViewModel, capture: CaptureUi) {
 private fun CategoryDialog(c: Category, onSave: (Category) -> Unit, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(c.name) }
     var color by remember { mutableStateOf(c.color) }
+    var limit by remember { mutableStateOf(c.monthlyLimit?.toString() ?: "") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (c.id == 0L) "Nueva categoría" else "Editar categoría") },
@@ -298,6 +354,16 @@ private fun CategoryDialog(c: Category, onSave: (Category) -> Unit, onDelete: ((
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    limit, { limit = digitsOnly(it) },
+                    label = { Text("Límite mensual (opcional)") },
+                    placeholder = { Text("Sin límite") },
+                    supportingText = { Text("Te avisamos al llegar al 80 % y al 100 %. Cuenta todos los bolsillos.") },
+                    visualTransformation = MoneyVisualTransformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 ColorPicker(color) { color = it }
                 if (onDelete != null) {
                     TextButton(onClick = onDelete) {
@@ -307,7 +373,9 @@ private fun CategoryDialog(c: Category, onSave: (Category) -> Unit, onDelete: ((
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = { onSave(c.copy(name = name.trim(), color = color)) }) {
+            TextButton(enabled = name.isNotBlank(), onClick = {
+                onSave(c.copy(name = name.trim(), color = color, monthlyLimit = limit.toLongOrNull()?.takeIf { it > 0 }))
+            }) {
                 Text("Guardar")
             }
         },

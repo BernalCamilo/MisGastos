@@ -1,0 +1,9 @@
+<resources>
+    <!-- Android 12+: pantalla de inicio oscura, sin destello blanco al abrir. -->
+    <style name="Theme.MisGastos" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#14171C</item>
+        <item name="android:navigationBarColor">#14171C</item>
+        <item name="android:windowBackground">#14171C</item>
+        <item name="android:windowSplashScreenBackground">#14171C</item>
+    </style>
+</resources>

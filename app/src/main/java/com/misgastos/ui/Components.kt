@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,7 +52,7 @@ import java.time.YearMonth
 /** Tarjeta de vidrio (esquinas de 24 dp, concéntricas con la pantalla). */
 fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).padding(16.dp),
+        modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (title != null) {
@@ -91,6 +92,7 @@ fun MonthSelector(month: YearMonth, onPrev: () -> Unit, onNext: () -> Unit, onTo
 fun LabelValue(label: String, value: String, valueColor: Color = Color.Unspecified) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
         Text(value, fontWeight = FontWeight.Medium, color = valueColor)
     }
 }
@@ -118,7 +120,7 @@ fun ProgressWithPercent(ratio: Float) {
 
 @Composable
 fun Dot(color: Long, size: Dp = 10.dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(Color(color)))
+    Box(Modifier.size(size).clip(CircleShape).background(billColor(color)))
 }
 
 @Composable
@@ -144,7 +146,7 @@ fun DonutChart(slices: List<Slice>, total: Long, modifier: Modifier = Modifier, 
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("COP ${compact(total)}", fontSize = 30.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text("$${compact(total)}", fontSize = 30.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Text("Total gastado", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -174,7 +176,10 @@ fun <T> ChipSelector(
     onAdd: (() -> Unit)? = null,
     onSelect: (T) -> Unit,
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Empieza mostrando la opción escogida (con la anterior a la vista), para que no quede oculta.
+    val start = options.indexOf(selected).let { if (it < 0) 0 else it + (if (onAdd != null) 1 else 0) - 1 }.coerceAtLeast(0)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = start)
+    LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (onAdd != null) {
             item {
                 AssistChip(

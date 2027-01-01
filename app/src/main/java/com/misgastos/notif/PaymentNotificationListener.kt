@@ -58,7 +58,9 @@ class PaymentNotificationListener : NotificationListenerService() {
             val pkg = sbn.packageName
             val time = sbn.postTime
             val key = sbn.key
-            if (synchronized(recent) { recent.add("hidden|$key|$time") }) scope.launch { repo.logHidden(key, pkg, title, time) }
+            if (synchronized(recent) { recent.add("hidden|$key|$time") }) scope.launch {
+                if (repo.logHidden(key, pkg, title, time)) HiddenNotifier.notify(this@PaymentNotificationListener, pkg, title, time)
+            }
             return
         }
 

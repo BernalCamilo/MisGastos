@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Pocket::class, PocketBudget::class, Category::class, Txn::class, MerchantRule::class,
         NotificationLog::class, PaymentMethod::class, SeenNotification::class, Loan::class, Person::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -22,7 +22,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "misgastos.db")
                 .addCallback(Seed)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
 
         private const val CASH = "INSERT INTO payment_methods (name, color, last4) VALUES ('Efectivo', ${0xFF4DAB7A}, NULL)"
@@ -85,6 +85,13 @@ abstract class AppDatabase : RoomDatabase() {
                     "UPDATE loans SET personId = (SELECT p.id FROM people p WHERE LOWER(p.name) = LOWER(TRIM(loans.person))), " +
                         "person = (SELECT p.name FROM people p WHERE LOWER(p.name) = LOWER(TRIM(loans.person)))"
                 )
+            }
+        }
+
+        /** v6 -> v7: límite mensual por categoría. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `categories` ADD COLUMN `monthlyLimit` INTEGER")
             }
         }
     }

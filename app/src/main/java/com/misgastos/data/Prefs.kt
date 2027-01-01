@@ -79,6 +79,17 @@ class Prefs(context: Context) {
     fun addPackage(p: String) = write { it.copy(monitoredPackages = it.monitoredPackages + p) }
     fun removePackage(p: String) = write { it.copy(monitoredPackages = it.monitoredPackages - p) }
 
+    /** Extractos ya comparados: clave del extracto → fecha en que se subió (epoch ms). */
+    fun statementImportedAt(key: String): Long? =
+        sp.getStringSet(K_STATEMENTS, emptySet())!!.firstOrNull { it.substringBeforeLast('#') == key }
+            ?.substringAfterLast('#')?.toLongOrNull()
+
+    fun markStatementImported(key: String, at: Long) {
+        val set = sp.getStringSet(K_STATEMENTS, emptySet())!!.filter { it.substringBeforeLast('#') != key }.toMutableSet()
+        set += "$key#$at"
+        sp.edit().putStringSet(K_STATEMENTS, set).apply()
+    }
+
     private companion object {
         const val K_INITIAL = "initial_balance"
         const val K_START = "start_month"
@@ -88,5 +99,6 @@ class Prefs(context: Context) {
         const val K_ADDED_RAPPI = "added_rappi_v22"
         const val K_ADDED_DEFAULTS = "added_defaults_v24"
         const val K_EMAIL_REPAIR = "email_repair_v25"
+        const val K_STATEMENTS = "imported_statements"
     }
 }

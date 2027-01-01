@@ -75,7 +75,7 @@ class CategoryWidget : GlanceAppWidget() {
                     Image(ImageProvider(donut), contentDescription = "Gasto por categoría", modifier = GlanceModifier.fillMaxSize())
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            "COP ${compact(total)}",
+                            "$${compact(total)}",
                             style = TextStyle(ColorProvider(g.fg), 15.sp, FontWeight.Bold, textAlign = TextAlign.Center),
                             maxLines = 1,
                         )
