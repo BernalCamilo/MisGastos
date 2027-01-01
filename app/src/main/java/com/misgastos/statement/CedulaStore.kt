@@ -17,7 +17,8 @@ import javax.crypto.spec.GCMParameterSpec
 class CedulaStore(context: Context) {
     private val sp = context.getSharedPreferences("secure", Context.MODE_PRIVATE)
 
-    fun hasSaved(): Boolean = sp.contains(K_VALUE)
+    /** Solo cuenta si se puede descifrar (una copia restaurada en otro teléfono no sirve). */
+    fun hasSaved(): Boolean = get() != null
 
     fun get(): String? = runCatching {
         val saved = sp.getString(K_VALUE, null) ?: return null

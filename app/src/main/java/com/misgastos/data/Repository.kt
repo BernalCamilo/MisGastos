@@ -13,7 +13,15 @@ private val WALLET_OR_SMS = setOf(
     "com.samsung.android.messaging",
 )
 
-class Repository(private val dao: AppDao, private val prefs: Prefs) {
+/**
+ * [runInTx] ejecuta un bloque como una sola operación de la base de datos (en la app es
+ * `db.withTransaction`): si algo falla a mitad de camino, no queda nada guardado a medias.
+ */
+class Repository(
+    private val dao: AppDao,
+    private val prefs: Prefs,
+    private val runInTx: suspend (suspend () -> Unit) -> Unit = { it() },
+) {
 
     // ---------- Movimientos ----------
 
@@ -22,7 +30,7 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
      * (los que tienen id se actualizan, los nuevos se crean y los que ya no están se borran).
      */
     suspend fun saveTxn(t: Txn, rememberForMerchant: Boolean, loans: List<Loan>? = null) =
-        watchLimit(t.categoryId, t.timestamp) { saveTxnNow(t, rememberForMerchant, loans) }
+        watchLimit(t.categoryId, t.timestamp) { runInTx { saveTxnNow(t, rememberForMerchant, loans) } }
 
     private suspend fun saveTxnNow(t: Txn, rememberForMerchant: Boolean, loans: List<Loan>?) {
         val txnId = if (t.id == 0L) dao.insertTxn(t) else { dao.updateTxn(t); t.id }
@@ -231,6 +239,12 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
      * seguridad (ej. un correo con "No. de autorización 123456"): solo llega "Datos confidenciales
      * ocultos". Se deja en el registro para que se vea qué pasó.
      */
+    /** Deja en el registro que una notificación no se pudo guardar por un error. */
+    suspend fun logError(pkg: String, title: String?, text: String?, postTime: Long, e: Throwable) = runCatching {
+        dao.insertLog(NotificationLog(packageName = pkg, title = title, text = text, timestamp = postTime,
+            result = "Error al guardar (${e.javaClass.simpleName}); se volverá a intentar cuando la captura se reconecte"))
+    }
+
     /** Devuelve true si es un aviso oculto nuevo de una app monitoreada (para avisarle a la persona). */
     suspend fun logHidden(key: String, pkg: String, title: String?, postTime: Long): Boolean = notificationLock.withLock {
         if (pkg !in prefs.settings.value.monitoredPackages) return@withLock false
@@ -312,27 +326,32 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
                         merged = merged.copy(merchant = parsed.merchant)
                     }
                     if (dup.paymentMethodId == null) merged = merged.copy(paymentMethodId = resolveMethod(pkg, parsed))
-                    if (merged != dup) dao.updateTxn(merged)
-                    dao.insertSeen(id.toSeen(dup.id, now))
+                    runInTx {
+                        if (merged != dup) dao.updateTxn(merged)
+                        dao.insertSeen(id.toSeen(dup.id, now))
+                    }
                     "Duplicado (ya registrado)"
                 } else {
                     val rule = dao.rulesOnce().firstOrNull { parsed.merchant.contains(it.pattern, ignoreCase = true) }
-                    val txnId = watchLimit(rule?.categoryId, postTime) {
-                        dao.insertTxn(
+                    val methodId = resolveMethod(pkg, parsed)
+                    // El gasto y su identificación se guardan juntos: si la app se cerrara entre los
+                    // dos pasos, la notificación se volvería a registrar como un gasto nuevo.
+                    watchLimit(rule?.categoryId, postTime) { runInTx {
+                        val txnId = dao.insertTxn(
                         Txn(
                             amount = parsed.amount,
                             merchant = parsed.merchant,
                             timestamp = postTime,
                             categoryId = rule?.categoryId,
                             pocketId = null, // las reglas solo ponen la categoría
-                            paymentMethodId = resolveMethod(pkg, parsed),
+                            paymentMethodId = methodId,
                             source = Txn.SOURCE_AUTO,
                             sourcePackage = pkg,
                             rawText = listOfNotNull(title, text).joinToString(" | "),
                         )
                         )
-                    }
-                    dao.insertSeen(id.toSeen(txnId, now))
+                        dao.insertSeen(id.toSeen(txnId, now))
+                    } }
                     dao.trimSeen(now - 120L * 24 * 60 * 60 * 1000)
                     "Registrado: ${com.misgastos.ui.money(parsed.amount)} en ${parsed.merchant}"
                 }
@@ -357,12 +376,27 @@ class Repository(private val dao: AppDao, private val prefs: Prefs) {
         return dao.autoTxnsInWindow(parsed.amount, postTime - otherApp, postTime + otherApp).firstOrNull { t ->
             val dt = kotlin.math.abs(t.timestamp - postTime)
             when {
-                t.sourcePackage != pkg -> true
+                // Otra app (ej. Wallet y el banco): la misma compra si los avisos llegaron casi juntos
+                // o si el comercio se parece. Así dos compras distintas del mismo valor no se unen.
+                t.sourcePackage != pkg -> dt <= 3 * 60 * 1000L || sameMerchant(t.merchant, parsed.merchant)
                 id.tag == null -> dt <= sameApp && t.merchant.equals(parsed.merchant, ignoreCase = true)
                 else -> false
             }
         }
     }
+}
+
+/**
+ * Dos nombres de comercio de la misma compra vistos por apps distintas: "RAPPI RESTAURANTES" y
+ * "Rappi", "DIDI*RIDES" y "DiDi". Si alguno no trae comercio, se aceptan.
+ */
+fun sameMerchant(a: String, b: String): Boolean {
+    if (a == PaymentParser.UNKNOWN_MERCHANT || b == PaymentParser.UNKNOWN_MERCHANT || a.isBlank() || b.isBlank()) return true
+    fun words(x: String) = personKey(x).replace(Regex("""[^a-z0-9]+"""), " ").split(" ").filter { it.length >= 3 }.toSet()
+    val wa = words(a)
+    val wb = words(b)
+    if (wa.isEmpty() || wb.isEmpty()) return true
+    return wa.any { x -> wb.any { y -> x == y || x.startsWith(y) || y.startsWith(x) } }
 }
 
 /** Campos que identifican una notificación en Android. */

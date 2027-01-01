@@ -45,3 +45,17 @@ class QaNotificationsTest {
         assertEquals(32_000L, p.amount)
     }
 }
+
+/** Revisión de ChatGPT (ene 2027): dos apps solo se unen si el comercio se parece. */
+class SameMerchantTest {
+    @Test fun sameBrandIsTheSamePurchase() {
+        assertTrue(com.misgastos.data.sameMerchant("RAPPI RESTAURANTES", "Rappi"))
+        assertTrue(com.misgastos.data.sameMerchant("DIDI*RIDES", "DiDi"))
+        assertTrue(com.misgastos.data.sameMerchant("Pago sin contacto", "Éxito"))
+    }
+
+    @Test fun differentStoresAreDifferentPurchases() {
+        assertTrue(!com.misgastos.data.sameMerchant("SPOTIFY", "FARMATODO"))
+        assertTrue(!com.misgastos.data.sameMerchant("Tienda D1", "Éxito Unicentro"))
+    }
+}

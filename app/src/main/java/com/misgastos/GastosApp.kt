@@ -14,12 +14,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
+import androidx.room.withTransaction
 
 class GastosApp : Application() {
     val db by lazy { AppDatabase.create(this) }
     val prefs by lazy { Prefs(this) }
     val repository by lazy {
-        Repository(db.dao(), prefs).also { r -> r.onLimitCrossed = { LimitNotifier.notify(this, it) } }
+        Repository(db.dao(), prefs, { block -> db.withTransaction { block() } }).also { r -> r.onLimitCrossed = { LimitNotifier.notify(this, it) } }
     }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

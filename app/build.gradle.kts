@@ -15,8 +15,8 @@ android {
         applicationId = "com.misgastos"
         minSdk = 26
         targetSdk = 36
-        versionCode = 41
-        versionName = "3.3"
+        versionCode = 42
+        versionName = "3.3.1"
     }
 
     // Clave de subida de Google Play: vive en tu carpeta de usuario (tools/crear-clave-subida.ps1),
@@ -53,6 +53,12 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+}
+
+// Room guarda el esquema de cada versión de la base de datos en app/schemas (va al repositorio),
+// para documentar y probar las migraciones.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {

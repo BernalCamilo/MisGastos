@@ -40,7 +40,7 @@ En Play Store se publicará como **Bolsillo: control de gastos**.
   **RappiCard**.
   - Si el PDF tiene contraseña (los bancos usan la cédula), la app la pide. Se puede recordar
     en el teléfono, cifrada con el almacén de claves de Android, y olvidar desde Ajustes →
-    Extractos bancarios.
+    Extractos bancarios. La cédula no se incluye en la copia de seguridad de Android.
   - Compara las compras del extracto con los gastos de esa tarjeta en el periodo (mismo valor
     y hasta 3 días de diferencia). Nu se compara por banco, porque su extracto no dice con cuál
     tarjeta se hizo cada compra.
@@ -73,7 +73,14 @@ En Play Store se publicará como **Bolsillo: control de gastos**.
     compra), así que una compra republicada nunca se registra dos veces. En SMS la
     identidad incluye el texto, porque la app de mensajes reutiliza la misma notificación
     para toda la conversación.
-  - Si dos apps avisan de la misma compra (ej. Wallet y el banco), se guarda una sola.
+  - Si dos apps avisan de la misma compra (ej. Wallet y el banco), se guarda una sola y se
+    completa con lo que traiga la segunda (comercio, medio de pago). Se consideran la misma
+    compra si tienen el mismo valor y llegaron con menos de 3 minutos de diferencia, o hasta
+    10 minutos si el comercio se parece ("RAPPI RESTAURANTES" y "Rappi"). Así dos compras
+    distintas del mismo valor no se unen.
+  - El gasto y la identificación de su notificación se guardan en una sola operación de la
+    base de datos. Si algo falla al guardar, la app no se cierra: reintenta una vez y, si
+    vuelve a fallar, lo deja en el registro para intentarlo de nuevo al reconectarse.
   - Si el servicio estuvo detenido, al reconectarse recupera las compras de la barra.
   - Reconexión automática: si Android deja el servicio desconectado (tras actualizar, una
     detención forzada o el limpiador de Xiaomi), la app lo detecta al abrirse y lo reconecta.
@@ -114,7 +121,7 @@ sdk.dir=C\:/Users/<usuario>/AppData/Local/Android/Sdk
 ```
 
 ```bash
-./gradlew testDebugUnitTest   # pruebas del parser, extractos y cálculos
+./gradlew testDebugUnitTest   # pruebas del parser, extractos y cálculos (el esquema de Room queda en app/schemas)
 ./gradlew assembleRelease     # APK para instalar a mano: app/build/outputs/apk/release/app-release.apk
 ./gradlew bundlePlay          # paquete para Play Store: app/build/outputs/bundle/play/app-play.aab
 ```

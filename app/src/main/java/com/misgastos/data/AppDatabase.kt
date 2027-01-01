@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NotificationLog::class, PaymentMethod::class, SeenNotification::class, Loan::class, Person::class,
     ],
     version = 7,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao

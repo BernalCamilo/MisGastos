@@ -9,6 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -59,7 +61,8 @@ class PaymentNotificationListener : NotificationListenerService() {
             val time = sbn.postTime
             val key = sbn.key
             if (synchronized(recent) { recent.add("hidden|$key|$time") }) scope.launch {
-                if (repo.logHidden(key, pkg, title, time)) HiddenNotifier.notify(this@PaymentNotificationListener, pkg, title, time)
+                val isNew = runCatching { repo.logHidden(key, pkg, title, time) }.getOrDefault(false)
+                if (isNew) HiddenNotifier.notify(this@PaymentNotificationListener, pkg, title, time)
             }
             return
         }
@@ -86,10 +89,21 @@ class PaymentNotificationListener : NotificationListenerService() {
         )
         val repo = (application as GastosApp).repository
         val time = sbn.postTime
-        scope.launch { repo.handleNotification(id, title, text, time) }
+        scope.launch {
+            // Un error al guardar no debe cerrar la app: se reintenta una vez y, si vuelve a fallar,
+            // se deja en el registro y se libera la huella para que la reconexión lo intente de nuevo.
+            val first = runCatching { repo.handleNotification(id, title, text, time) }.exceptionOrNull() ?: return@launch
+            if (first is CancellationException) throw first
+            delay(RETRY_DELAY_MS)
+            val second = runCatching { repo.handleNotification(id, title, text, time) }.exceptionOrNull() ?: return@launch
+            if (second is CancellationException) throw second
+            synchronized(recent) { recent.remove(fingerprint) }
+            repo.logError(sbn.packageName, title, text, time, second)
+        }
     }
 
     private companion object {
+        const val RETRY_DELAY_MS = 5_000L
         val HIDDEN = Regex("""^\s*(datos confidenciales ocultos|contenido confidencial oculto|sensitive (notification )?content hidden)""",
             RegexOption.IGNORE_CASE)
     }
