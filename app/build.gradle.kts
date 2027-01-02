@@ -15,8 +15,8 @@ android {
         applicationId = "com.misgastos"
         minSdk = 26
         targetSdk = 36
-        versionCode = 42
-        versionName = "3.3.1"
+        versionCode = 43
+        versionName = "3.3.2"
     }
 
     // Clave de subida de Google Play: vive en tu carpeta de usuario (tools/crear-clave-subida.ps1),

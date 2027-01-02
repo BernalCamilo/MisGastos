@@ -376,9 +376,10 @@ class Repository(
         return dao.autoTxnsInWindow(parsed.amount, postTime - otherApp, postTime + otherApp).firstOrNull { t ->
             val dt = kotlin.math.abs(t.timestamp - postTime)
             when {
-                // Otra app (ej. Wallet y el banco): la misma compra si los avisos llegaron casi juntos
-                // o si el comercio se parece. Así dos compras distintas del mismo valor no se unen.
-                t.sourcePackage != pkg -> dt <= 3 * 60 * 1000L || sameMerchant(t.merchant, parsed.merchant)
+                // Otra app (ej. Wallet y el banco): la misma compra solo si el comercio se parece (o
+                // alguna no lo trae). Dos compras distintas del mismo valor quedan separadas: un
+                // duplicado se ve y se borra, un gasto perdido no se ve.
+                t.sourcePackage != pkg -> sameMerchant(t.merchant, parsed.merchant)
                 id.tag == null -> dt <= sameApp && t.merchant.equals(parsed.merchant, ignoreCase = true)
                 else -> false
             }
@@ -413,6 +414,23 @@ data class NotificationIdentity(
      */
     val legacyKey: String? = null,
 ) {
+    companion object {
+        /**
+         * Identidad de una notificación de Android ([androidKey] es `StatusBarNotification.key`).
+         * Las apps de mensajes (SMS) reutilizan la misma notificación para toda la conversación:
+         * cada mensaje nuevo la actualiza con el mismo id y tag. Por eso la identidad incluye el
+         * texto, salvo en las wallets, que ponen un tag único por compra y pueden republicarla.
+         */
+        fun of(pkg: String, androidKey: String, notifId: Int, tag: String?, title: String?, text: String?): NotificationIdentity {
+            val isWallet = pkg == PaymentParser.GOOGLE_WALLET || pkg == PaymentParser.SAMSUNG_WALLET
+            return NotificationIdentity(
+                key = if (isWallet) androidKey else "$androidKey#${"$title|$text".hashCode()}",
+                packageName = pkg, notifId = notifId, tag = tag,
+                legacyKey = if (isWallet) null else androidKey,
+            )
+        }
+    }
+
     fun toSeen(txnId: Long?, now: Long) =
         SeenNotification(key = key, txnId = txnId, timestamp = now, packageName = packageName, notifId = notifId, tag = tag)
 }
@@ -423,4 +441,7 @@ fun personKey(name: String): String = java.text.Normalizer.normalize(name.trim()
 
 /** Nombre de medio de pago comparable: sin tildes, mayúsculas, espacios ni "de"/"del". */
 fun methodKey(name: String): String =
-    personKey(name).split(" ").filter { it !in setOf("de", "del", "la", "el") }.joinToString("")
+    personKey(name).split(" ").filter { it !in setOf("de", "del", "la", "el", "tarjeta", "credito", "debito") }
+        .joinToString("")
+        // "RappiCard" y "Rappi" son la misma tarjeta: la app de Rappi avisa como "Rappi" y los correos como "RappiCard".
+        .removeSuffix("card").ifEmpty { personKey(name) }

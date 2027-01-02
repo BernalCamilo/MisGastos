@@ -75,9 +75,12 @@ En Play Store se publicará como **Bolsillo: control de gastos**.
     para toda la conversación.
   - Si dos apps avisan de la misma compra (ej. Wallet y el banco), se guarda una sola y se
     completa con lo que traiga la segunda (comercio, medio de pago). Se consideran la misma
-    compra si tienen el mismo valor y llegaron con menos de 3 minutos de diferencia, o hasta
-    10 minutos si el comercio se parece ("RAPPI RESTAURANTES" y "Rappi"). Así dos compras
-    distintas del mismo valor no se unen.
+    compra si tienen el mismo valor, llegaron con menos de 10 minutos de diferencia y el
+    comercio se parece ("RAPPI RESTAURANTES" y "Rappi"), o si alguna no trae comercio. Así dos
+    compras distintas del mismo valor no se unen.
+  - En Wallet el valor se toma del texto del aviso, no del título: así un comercio con
+    números en el nombre ("CARULLA CALLE 85") no cambia el valor.
+  - "Rappi" y "RappiCard" se reconocen como la misma tarjeta, sin crear dos medios de pago.
   - El gasto y la identificación de su notificación se guardan en una sola operación de la
     base de datos. Si algo falla al guardar, la app no se cierra: reintenta una vez y, si
     vuelve a fallar, lo deja en el registro para intentarlo de nuevo al reconectarse.
@@ -131,6 +134,14 @@ sdk.dir=C\:/Users/<usuario>/AppData/Local/Android/Sdk
 - `bundlePlay` se firma con la clave de subida, que vive fuera del repositorio en
   `~/.android-keys/` (se crea con [tools/crear-clave-subida.ps1](tools/crear-clave-subida.ps1)).
   Las claves, los `.apk` y los `.aab` nunca se suben al repositorio.
+- La versión de depuración trae un simulador que publica avisos como si vinieran de otra app
+  (Wallet, Nu, Rappi, Mensajes, Gmail), para probar la captura en el emulador. No existe en
+  `assembleRelease` ni en `bundlePlay`:
+
+  ```bash
+  adb shell am broadcast -n com.misgastos/.debug.SimulateNotificationReceiver \
+    --es pkg com.nu.production --ei id 7 --es title "Nu" --es text "Tu compra en D1 por \$8.500 ..."
+  ```
 - Lo necesario para publicar en Play Store (textos de la ficha, respuestas de Play Console,
   gráficos y pasos) está en [play-store/GUIA.md](play-store/GUIA.md).
 

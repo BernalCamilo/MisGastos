@@ -59,3 +59,25 @@ class SameMerchantTest {
         assertTrue(!com.misgastos.data.sameMerchant("Tienda D1", "Éxito Unicentro"))
     }
 }
+
+/** Escenarios en el emulador (ene 2027). */
+class WalletTitleNumbersTest {
+    @Test fun amountComesFromTextNotFromAddressInTitle() {
+        val p = PaymentParser.parse(PaymentParser.GOOGLE_WALLET, "CARULLA CALLE 85", "COP22,053.00 con Rappi")!!
+        assertEquals(22_053L, p.amount)
+        assertEquals("CARULLA CALLE 85", p.merchant)
+    }
+
+    @Test fun amountOnlyInTitleStillWorks() {
+        val p = PaymentParser.parse("com.nu.production", "Compra aprobada por \$43.200,00", "Tu compra fue APROBADA.")
+        assertEquals(43_200L, p?.amount)
+    }
+}
+
+class MethodKeyTest {
+    @Test fun rappiAndRappiCardAreTheSameCard() {
+        assertEquals(com.misgastos.data.methodKey("RappiCard"), com.misgastos.data.methodKey("Rappi"))
+        assertEquals(com.misgastos.data.methodKey("Banco de Occidente"), com.misgastos.data.methodKey("banco occidente"))
+        assertTrue(com.misgastos.data.methodKey("Nu") != com.misgastos.data.methodKey("Nequi"))
+    }
+}

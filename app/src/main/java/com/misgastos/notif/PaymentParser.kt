@@ -178,7 +178,10 @@ object PaymentParser {
         val full = listOfNotNull(title, text).joinToString(" ")
         if (incomeKw.containsMatchIn(full)) return null
         if (rejectedKw.containsMatchIn(full)) return null
-        val match = amountRegex.find(full) ?: return null
+        // El valor se busca primero en el texto y después en el título: en Wallet el título es el
+        // comercio y puede traer números ("CARULLA CALLE 85" + "COP22,053.00" daba "85 COP").
+        val textStart = if (title != null && text != null) title.length + 1 else 0
+        val match = (if (text != null) amountRegex.find(full, textStart) else null) ?: amountRegex.find(full) ?: return null
         val amount = parseAmount(match.groupValues[1].ifEmpty { match.groupValues[2] }) ?: return null
         if (amount <= 0) return null
 
